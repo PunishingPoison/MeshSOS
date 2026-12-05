@@ -9,10 +9,13 @@ from pathlib import Path
 
 from app.config.peer_config import PeerConfig
 from app.config.settings import PIDS_DIR
+from app.discovery.heartbeat import HeartbeatManager
+from app.discovery.peer_registry import PeerRegistry
 from app.monitoring.event_logger import configure_peer_logger, log_event
 from app.networking.connection_manager import ConnectionManager
 from app.networking.message_framing import WireEnvelope
 from app.networking.tcp_server import PeerConnectionContext
+from app.networking.udp_discovery import UdpDiscoveryService
 from app.storage.database import DatabaseManager
 
 
@@ -28,6 +31,32 @@ class PeerNode:
             log_path=config.resolved_log_path(),
         )
         self.db = DatabaseManager(config.resolved_db_path())
+        self.registry = PeerRegistry(
+            local_peer_id=config.peer_id,
+            known_peers=config.known_peers,
+            db=self.db,
+            logger=self.logger,
+        )
+        self.udp_discovery = UdpDiscoveryService(
+            peer_id=config.peer_id,
+            host=config.host,
+            tcp_port=config.tcp_port,
+            udp_port=config.udp_port,
+            protocol_version=config.protocol_version,
+            certificate_identity=config.security.cert_identity,
+            certificate_fingerprint=None,
+            registry=self.registry,
+            logger=self.logger,
+            discovery_interval_sec=config.discovery_interval_sec,
+        )
+        self.heartbeat_manager = HeartbeatManager(
+            peer_id=config.peer_id,
+            udp_service=self.udp_discovery,
+            registry=self.registry,
+            heartbeat_interval_sec=config.heartbeat_interval_sec,
+            peer_timeout_sec=config.peer_timeout_sec,
+            logger=self.logger,
+        )
         self.connection_manager = ConnectionManager(
             peer_id=config.peer_id,
             host=config.host,
@@ -74,6 +103,9 @@ class PeerNode:
         self._shutdown_event = asyncio.Event()
         self.db.connect()
         await self.connection_manager.start()
+        self.udp_discovery.tcp_port = self.connection_manager.server.port
+        await self.udp_discovery.start()
+        await self.heartbeat_manager.start()
         self.db.upsert_peer(
             peer_id=self.config.peer_id,
             ip_address=self.config.host,
@@ -130,6 +162,8 @@ class PeerNode:
 
         self._started = False
         try:
+            await self.heartbeat_manager.stop()
+            await self.udp_discovery.stop()
             await self.connection_manager.stop()
             self.db.upsert_peer(
                 peer_id=self.config.peer_id,
