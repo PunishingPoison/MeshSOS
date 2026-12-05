@@ -56,6 +56,7 @@ class PeerConfig(BaseModel):
     host: str = Field(default="127.0.0.1", min_length=1)
     tcp_port: int = Field(..., ge=1024, le=65535)
     udp_port: int = Field(..., ge=1024, le=65535)
+    control_port: int | None = Field(default=None, ge=1024, le=65535)
     db_path: str
     log_path: str
     protocol_version: str = Field(default=DEFAULT_PROTOCOL_VERSION)
@@ -101,6 +102,10 @@ class PeerConfig(BaseModel):
 
     def resolved_log_path(self) -> Path:
         return resolve_project_path(self.log_path)
+
+    @property
+    def effective_control_port(self) -> int:
+        return self.control_port if self.control_port is not None else 0
 
 
 def load_peer_config(config_path: str | Path) -> PeerConfig:

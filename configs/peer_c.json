@@ -3,6 +3,7 @@
   "host": "127.0.0.1",
   "tcp_port": 50003,
   "udp_port": 51003,
+  "control_port": 52003,
   "db_path": "backend/data/peer_c.db",
   "log_path": "backend/data/logs/peer_c.log",
   "protocol_version": "1.0",

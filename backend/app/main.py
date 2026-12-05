@@ -16,6 +16,7 @@ from app.messaging.message_model import AcknowledgementMessage
 from app.monitoring.event_logger import configure_peer_logger, log_event
 from app.networking.connection_manager import ConnectionManager
 from app.networking.message_framing import WireEnvelope
+from app.networking.peer_control_server import PeerControlServer
 from app.networking.tcp_server import PeerConnectionContext
 from app.networking.udp_discovery import UdpDiscoveryService
 from app.routing.network_graph import NetworkGraph
@@ -113,6 +114,52 @@ class PeerNode:
         )
         self._shutdown_event: asyncio.Event | None = None
         self._started = False
+        self._started_at_iso: str | None = None
+        self._cert_fingerprint: str | None = cert_fingerprint
+        self.control_server = PeerControlServer(
+            node=self,
+            port=config.effective_control_port,
+        )
+
+    def get_status_snapshot(self) -> dict:
+        """Return live state snapshot for the dashboard control plane."""
+        return {
+            "peer_id": self.config.peer_id,
+            "host": self.config.host,
+            "tcp_port": self.connection_manager.server.port,
+            "udp_port": self.udp_discovery.udp_port,
+            "control_port": self.control_server.port,
+            "status": "ONLINE" if self._started else "OFFLINE",
+            "protocol_version": self.config.protocol_version,
+            "tls_enabled": self.config.security.tls_enabled,
+            "certificate_identity": self.config.security.cert_identity,
+            "certificate_fingerprint": self._cert_fingerprint,
+            "started_at": self._started_at_iso,
+            "heartbeats_sent": self.heartbeat_manager.heartbeats_sent,
+            "pending_count": self.message_manager.pending_queue.count(),
+            "duplicate_suppressed_count": self.message_manager.duplicate_suppressed_count,
+            "rejected_message_count": self.message_manager.rejected_message_count,
+            "security_failure_count": self.security_failure_count,
+            "known_peers": [
+                {
+                    "peer_id": p.peer_id,
+                    "ip_address": p.ip_address,
+                    "tcp_port": p.tcp_port,
+                    "udp_port": p.udp_port,
+                    "status": p.status,
+                    "last_seen": p.last_seen_iso,
+                    "certificate_identity": p.certificate_identity,
+                    "certificate_fingerprint": p.certificate_fingerprint,
+                    "discovery_time_ms": p.discovery_time_ms,
+                    "heartbeat_count": p.heartbeat_count,
+                }
+                for p in self.registry.list_peers()
+            ],
+            "links": self.network_graph.list_links(),
+            "routes": self.routing_table.list_routes(),
+            "route_history": self.routing_table.route_history[-25:],
+            "recovery_events": self.routing_table.recovery_events[-25:],
+        }
 
     def _record_security_failure(self, event_type: str, reason: str) -> None:
         self.security_failure_count += 1
@@ -211,6 +258,9 @@ class PeerNode:
         await self.udp_discovery.start()
         await self.heartbeat_manager.start()
         self.message_manager.start_retry_worker()
+        await self.control_server.start()
+        from app.storage.database import utc_now_iso
+        self._started_at_iso = utc_now_iso()
         self.db.upsert_peer(
             peer_id=self.config.peer_id,
             ip_address=self.config.host,
@@ -267,6 +317,7 @@ class PeerNode:
 
         self._started = False
         try:
+            await self.control_server.stop()
             await self.message_manager.shutdown()
             await self.heartbeat_manager.stop()
             await self.udp_discovery.stop()
