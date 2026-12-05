@@ -3,6 +3,31 @@
 
 :root {
   color-scheme: dark;
+  --mesh-canvas: #0b121b;
+  --mesh-surface: #121c27;
+  --mesh-elevated: #172433;
+  --mesh-rule: #233347;
+  --mesh-text: #edf2f7;
+  --mesh-muted: #94a3b8;
+  --mesh-teal: #14b8a6;
+  --mesh-amber: #f59e0b;
+  --mesh-coral: #f43f5e;
+  --mesh-sky: #38bdf8;
+}
+
+body {
+  background-color: var(--mesh-canvas);
+  color: var(--mesh-text);
+  font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.font-mono-tabular {
+  font-family: "Cascadia Mono", "Consolas", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 .react-flow__attribution {
@@ -10,24 +35,24 @@
 }
 
 .react-flow__controls {
-  background: #0f172a;
-  border: 1px solid #334155;
-  border-radius: 8px;
+  background: #121c27;
+  border: 1px solid #233347;
+  border-radius: 10px;
   overflow: hidden;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
 }
 
 .react-flow__controls-button {
-  background: #0f172a;
-  border-bottom: 1px solid #1e293b;
-  color: #e2e8f0;
-  fill: #e2e8f0;
+  background: #121c27;
+  border-bottom: 1px solid #233347;
+  color: #edf2f7;
+  fill: #edf2f7;
 }
 
 .react-flow__controls-button:hover {
-  background: #1e293b;
+  background: #172433;
 }
 
 .react-flow__controls-button svg {
-  fill: #e2e8f0;
+  fill: #edf2f7;
 }

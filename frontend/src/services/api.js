@@ -16,7 +16,7 @@ async function request(path, options = {}) {
 
   const contentType = res.headers.get("content-type") || "";
   if (!contentType.includes("application/json")) {
-    throw new Error(`Expected JSON from ${path}, got ${contentType || "non-JSON"} (HTTP ${res.status})`);
+    throw new Error(`Unexpected response from ${path} (HTTP ${res.status})`);
   }
 
   const data = await res.json();
@@ -30,6 +30,7 @@ export const api = {
   getHealth: () => request("/api/health"),
   getSnapshot: () => request("/api/snapshot"),
   getPeers: () => request("/api/peers"),
+  getPeerMessages: (peerId) => request(`/api/peers/${peerId}/messages`),
   startAllPeers: () => request("/api/peers/start-all", { method: "POST" }),
   stopAllPeers: () => request("/api/peers/stop-all", { method: "POST" }),
   startPeer: (peerId) => request(`/api/peers/${peerId}/start`, { method: "POST" }),

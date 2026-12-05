@@ -4,6 +4,7 @@ import { api, getWebSocketUrl } from "../services/api.js";
 const EMPTY_STATE = {
   peers: [],
   messages: [],
+  peer_messages: {},
   topology: { nodes: [], links: [], routes: [], route_history: [] },
   events: [],
   udp_packets: [],
@@ -16,6 +17,8 @@ function normalizeSnapshot(raw) {
   return {
     peers: Array.isArray(raw.peers) ? raw.peers : [],
     messages: Array.isArray(raw.messages) ? raw.messages : [],
+    peer_messages:
+      raw.peer_messages && typeof raw.peer_messages === "object" ? raw.peer_messages : {},
     topology: {
       nodes: raw.topology?.nodes || [],
       links: raw.topology?.links || [],
@@ -45,18 +48,25 @@ export function useDashboardData() {
         const snap = await api.getSnapshot();
         setSnapshot(normalizeSnapshot(snap));
       } catch {
-        // Backward-compatible fallback if backend server hasn't restarted onto /api/snapshot yet
-        const [p, m, t, e, met] = await Promise.all([
+        const [p, m, t, e, met, pmA, pmB, pmC] = await Promise.all([
           api.getPeers(),
           api.getMessages(),
           api.getTopology(),
           api.getEvents(150),
           api.getMetrics(),
+          api.getPeerMessages("PEER_A").catch(() => ({ messages: [] })),
+          api.getPeerMessages("PEER_B").catch(() => ({ messages: [] })),
+          api.getPeerMessages("PEER_C").catch(() => ({ messages: [] })),
         ]);
         setSnapshot(
           normalizeSnapshot({
             peers: p.peers,
             messages: m.messages,
+            peer_messages: {
+              PEER_A: pmA.messages || [],
+              PEER_B: pmB.messages || [],
+              PEER_C: pmC.messages || [],
+            },
             topology: t,
             events: e.events,
             udp_packets: e.udp_packets,
@@ -68,7 +78,7 @@ export function useDashboardData() {
       setConnectionError(null);
     } catch (err) {
       setConnectionError(
-        err.message || "Cannot reach MeshSOS dashboard backend. Check Wi-Fi and server status."
+        err.message || "Cannot reach the MeshSOS backend. Check Wi-Fi and server status."
       );
     } finally {
       setLoading(false);
@@ -86,7 +96,7 @@ export function useDashboardData() {
           setHealth(h);
           setConnectionError(null);
         }
-      } catch (err) {
+      } catch {
         if (active) {
           setConnectionError(
             "Unable to reach the MeshSOS backend. Verify laptop and mobile phone share the same Wi-Fi network."

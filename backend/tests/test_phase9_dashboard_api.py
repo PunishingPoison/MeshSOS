@@ -138,6 +138,15 @@ def test_dashboard_api_controls_real_peers_and_websocket(tmp_path: Path) -> None
             assert delivered_msg["hop_count"] == 2
             assert delivered_msg["route_trace"] == ["PEER_A", "PEER_B", "PEER_C"]
 
+            # 4b. Verify per-peer message endpoint & /api/snapshot include peer_messages for A, B, C
+            for pid in ("PEER_A", "PEER_B", "PEER_C"):
+                pm_resp = client.get(f"/api/peers/{pid}/messages")
+                assert pm_resp.status_code == 200
+                assert any(m["message_id"] == msg_id for m in pm_resp.json()["messages"])
+            snap_resp = client.get("/api/snapshot")
+            assert snap_resp.status_code == 200
+            assert "PEER_C" in snap_resp.json()["peer_messages"]
+
             # 5. Metrics & events reflect actual measurements
             metrics = client.get("/api/metrics").json()
             assert metrics["overview"]["delivered_messages"] >= 1

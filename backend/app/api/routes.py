@@ -50,6 +50,23 @@ class LinkToggleRequest(BaseModel):
     cost: float | None = Field(default=None, gt=0.0)
 
 
+async def collect_per_peer_messages(
+    pm: PeerProcessManager, reachable_peer_ids: list[str] | None = None
+) -> dict[str, list[dict[str, Any]]]:
+    """Return each peer's own SQLite message history keyed by peer_id."""
+    peer_ids = reachable_peer_ids if reachable_peer_ids is not None else pm.list_peer_ids()
+    if not peer_ids:
+        return {}
+    responses = await asyncio.gather(
+        *(pm.query_peer(pid, "GET", "/control/messages?limit=200") for pid in peer_ids)
+    )
+    per_peer: dict[str, list[dict[str, Any]]] = {}
+    for pid, resp in zip(peer_ids, responses):
+        if resp and "messages" in resp:
+            per_peer[pid] = resp["messages"]
+    return per_peer
+
+
 async def collect_aggregated_messages(
     pm: PeerProcessManager, reachable_peer_ids: list[str] | None = None
 ) -> list[dict[str, Any]]:
@@ -139,9 +156,46 @@ async def build_dashboard_snapshot(pm: PeerProcessManager) -> dict[str, Any]:
     """Build full dashboard state snapshot for REST and WebSocket consumers."""
     statuses = await pm.get_all_statuses()
     reachable_ids = [s["peer_id"] for s in statuses if s.get("reachable")]
-    messages, ev_bundle = await asyncio.gather(
-        collect_aggregated_messages(pm, reachable_peer_ids=reachable_ids),
+    per_peer_messages, ev_bundle = await asyncio.gather(
+        collect_per_peer_messages(pm, reachable_peer_ids=reachable_ids),
         collect_aggregated_events(pm, limit=150, reachable_peer_ids=reachable_ids),
+    )
+
+    # Merge aggregated messages from already-fetched per_peer_messages without redundant HTTP calls
+    status_rank = {
+        "DELIVERED": 6,
+        "EXPIRED": 5,
+        "FAILED": 4,
+        "STORED": 3,
+        "FORWARDED": 2,
+        "SENT": 1,
+        "CREATED": 0,
+    }
+    merged: dict[str, dict[str, Any]] = {}
+    for pid, msgs in per_peer_messages.items():
+        for msg in msgs:
+            mid = msg["message_id"]
+            existing = merged.get(mid)
+            if existing is None:
+                merged[mid] = {**msg, "observed_on": [pid]}
+                continue
+            observed = set(existing.get("observed_on", []))
+            observed.add(pid)
+            existing_rank = status_rank.get(existing.get("status", ""), -1)
+            new_rank = status_rank.get(msg.get("status", ""), -1)
+            best = dict(msg) if new_rank > existing_rank else dict(existing)
+            if len(msg.get("route_trace", [])) > len(best.get("route_trace", [])):
+                best["route_trace"] = msg["route_trace"]
+            if best.get("latency_ms") is None and msg.get("latency_ms") is not None:
+                best["latency_ms"] = msg["latency_ms"]
+            best["hop_count"] = max(int(existing.get("hop_count", 0)), int(msg.get("hop_count", 0)))
+            best["observed_on"] = sorted(observed)
+            merged[mid] = best
+
+    messages = sorted(
+        merged.values(),
+        key=lambda m: (0 if m.get("priority") == "HIGH" else 1, m.get("created_at", "")),
+        reverse=False,
     )
     topology = build_topology_payload(pm, statuses)
     metrics = aggregate_metrics(statuses, messages, ev_bundle["events"])
@@ -149,6 +203,7 @@ async def build_dashboard_snapshot(pm: PeerProcessManager) -> dict[str, Any]:
         "timestamp": utc_now_iso(),
         "peers": statuses,
         "messages": messages,
+        "peer_messages": per_peer_messages,
         "topology": topology,
         "events": ev_bundle["events"],
         "udp_packets": ev_bundle["udp_packets"],
@@ -290,6 +345,18 @@ def create_api_router() -> APIRouter:
             return await pm.get_peer_status(peer_id)
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @router.get("/peers/{peer_id}/messages")
+    async def get_peer_messages(peer_id: str, request: Request) -> dict[str, Any]:
+        pm = _pm(request)
+        try:
+            pid = pm.validate_peer_id(peer_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        resp = await pm.query_peer(pid, "GET", "/control/messages?limit=200")
+        if resp is None:
+            return {"peer_id": pid, "reachable": False, "messages": []}
+        return {"peer_id": pid, "reachable": True, "messages": resp.get("messages", [])}
 
     @router.post("/peers/start-all")
     async def start_all_peers(request: Request) -> dict[str, Any]:
