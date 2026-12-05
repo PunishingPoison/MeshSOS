@@ -59,6 +59,7 @@ def aggregate_metrics(
     recovery_samples: list[dict[str, Any]] = []
     offline_delivery_samples: list[dict[str, Any]] = []
     seen_event_ids: set[str] = set()
+    seen_offline_msg_ids: set[str] = set()
     for ev in events:
         ev_id = ev.get("event_id", "")
         if ev_id in seen_event_ids:
@@ -76,17 +77,20 @@ def aggregate_metrics(
                 }
             )
         elif (
-            ev.get("event_type") == "PENDING_MESSAGE_FLUSHED"
+            ev.get("event_type") in ("PENDING_MESSAGE_FLUSHED", "ACK_DELIVERED_RECEIVED")
             and details.get("offline_delivery_time_ms") is not None
         ):
-            offline_delivery_samples.append(
-                {
-                    "message_id": ev.get("message_id"),
-                    "destination_id": details.get("destination_id"),
-                    "timestamp": ev.get("event_timestamp"),
-                    "value_ms": float(details["offline_delivery_time_ms"]),
-                }
-            )
+            msg_id = str(ev.get("message_id") or "")
+            if msg_id and msg_id not in seen_offline_msg_ids:
+                seen_offline_msg_ids.add(msg_id)
+                offline_delivery_samples.append(
+                    {
+                        "message_id": msg_id,
+                        "destination_id": details.get("destination_id") or details.get("origin_peer_id"),
+                        "timestamp": ev.get("event_timestamp"),
+                        "value_ms": float(details["offline_delivery_time_ms"]),
+                    }
+                )
 
     total_messages = len(messages)
     delivered_count = sum(1 for m in messages if m.get("status") == "DELIVERED")

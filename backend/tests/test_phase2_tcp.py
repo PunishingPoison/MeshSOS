@@ -29,6 +29,12 @@ def _free_tcp_port() -> int:
         return int(s.getsockname()[1])
 
 
+def _free_udp_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
 def _make_test_peer_config(tmp_path: Path, peer_id: str, tcp_port: int, udp_port: int) -> PeerConfig:
     return PeerConfig(
         peer_id=peer_id,
@@ -50,8 +56,8 @@ def test_tcp_send_receive_between_peers(tmp_path: Path) -> None:
     async def scenario() -> None:
         port_a = _free_tcp_port()
         port_b = _free_tcp_port()
-        node_a = PeerNode(_make_test_peer_config(tmp_path, "PEER_A", port_a, port_a + 1000), pid_dir=tmp_path)
-        node_b = PeerNode(_make_test_peer_config(tmp_path, "PEER_B", port_b, port_b + 1000), pid_dir=tmp_path)
+        node_a = PeerNode(_make_test_peer_config(tmp_path, "PEER_A", port_a, _free_udp_port()), pid_dir=tmp_path)
+        node_b = PeerNode(_make_test_peer_config(tmp_path, "PEER_B", port_b, _free_udp_port()), pid_dir=tmp_path)
 
         await node_a.start()
         await node_b.start()

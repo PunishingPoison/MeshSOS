@@ -39,9 +39,10 @@ class PendingQueueRepository:
                 (message_id, destination_id, next_hop, next_retry, stored_at),
             )
 
-    def remove(self, message_id: str) -> None:
+    def remove(self, message_id: str) -> bool:
         with self.db.transaction() as conn:
-            conn.execute("DELETE FROM pending_messages WHERE message_id = ?", (message_id,))
+            cur = conn.execute("DELETE FROM pending_messages WHERE message_id = ?", (message_id,))
+            return cur.rowcount > 0
 
     def bump_retry(
         self, message_id: str, next_hop: str | None, retry_delay_sec: float = 2.0

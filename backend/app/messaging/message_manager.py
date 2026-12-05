@@ -580,6 +580,7 @@ class MessageManager:
                         "origin_peer_id": ack.origin_peer_id,
                         "hop_path": ack.hop_path,
                         "latency_ms": ack.details.get("latency_ms"),
+                        "offline_delivery_time_ms": ack.details.get("offline_delivery_time_ms"),
                     },
                 )
             elif ack.ack_type == AckType.STORED:
@@ -607,7 +608,13 @@ class MessageManager:
 
         # Relay peer: update local record and route ACK back toward original sender
         if ack.ack_type == AckType.DELIVERED:
-            self.pending_queue.remove(ack.message_id)
+            was_pending = self.pending_queue.remove(ack.message_id)
+            if was_pending and "offline_delivery_time_ms" not in ack.details:
+                reconn_at = self._peer_reconnected_at.get(ack.origin_peer_id)
+                if reconn_at is not None:
+                    ack.details["offline_delivery_time_ms"] = round(
+                        max(0.0, (time.monotonic() - reconn_at) * 1000.0), 2
+                    )
             self.repo.update_status(
                 ack.message_id,
                 MessageStatus.DELIVERED,
