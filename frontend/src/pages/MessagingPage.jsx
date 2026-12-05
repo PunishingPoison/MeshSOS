@@ -44,19 +44,24 @@ export default function MessagingPage({ snapshot, activeStation, onRefresh }) {
 
   // Use each peer's own SQLite ledger when a specific station is open
   const rawStationMessages = useMemo(() => {
+    let list;
     if (!isSingleStation) {
-      return snapshot.messages || [];
+      list = snapshot.messages || [];
+    } else {
+      const perPeer = snapshot.peer_messages?.[activeStation];
+      if (Array.isArray(perPeer)) {
+        list = perPeer;
+      } else {
+        list = (snapshot.messages || []).filter(
+          (m) =>
+            m.sender_id === activeStation ||
+            m.destination_id === activeStation ||
+            (m.route_trace || []).includes(activeStation)
+        );
+      }
     }
-    const perPeer = snapshot.peer_messages?.[activeStation];
-    if (Array.isArray(perPeer)) {
-      return perPeer;
-    }
-    // Fallback if older backend doesn't emit peer_messages
-    return (snapshot.messages || []).filter(
-      (m) =>
-        m.sender_id === activeStation ||
-        m.destination_id === activeStation ||
-        (m.route_trace || []).includes(activeStation)
+    return [...list].sort((a, b) =>
+      String(b.created_at || "").localeCompare(String(a.created_at || ""))
     );
   }, [isSingleStation, activeStation, snapshot.messages, snapshot.peer_messages]);
 
@@ -95,7 +100,7 @@ export default function MessagingPage({ snapshot, activeStation, onRefresh }) {
       const res = await api.sendMessage(body);
       setLastSent(res);
       setPayload("");
-      await onRefresh();
+      onRefresh();
     } catch (err) {
       setError(err.message);
     } finally {

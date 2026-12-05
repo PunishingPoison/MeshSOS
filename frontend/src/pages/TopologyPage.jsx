@@ -89,7 +89,7 @@ export default function TopologyPage({ snapshot, onRefresh }) {
       } else {
         await api.enableLink(link.source, link.target);
       }
-      await onRefresh();
+      onRefresh();
     } catch (err) {
       setError(err.message);
     } finally {

@@ -12,7 +12,7 @@ export default function PeersPage({ snapshot, onRefresh, onSelectStation }) {
     setError(null);
     try {
       await actionFn(peerId);
-      await onRefresh();
+      onRefresh();
     } catch (err) {
       setError(err.message);
     } finally {

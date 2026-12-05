@@ -108,8 +108,16 @@ export default function App() {
   };
 
   const activeStationCount = (peerId) => {
-    if (peerId === "ALL") return snapshot.messages?.length ?? 0;
-    return snapshot.peer_messages?.[peerId]?.length ?? 0;
+    const allMsgs = snapshot.messages || [];
+    if (peerId === "ALL") return allMsgs.length;
+    const perPeer = snapshot.peer_messages?.[peerId];
+    if (Array.isArray(perPeer)) return perPeer.length;
+    return allMsgs.filter(
+      (m) =>
+        m.sender_id === peerId ||
+        m.destination_id === peerId ||
+        (m.route_trace || []).includes(peerId)
+    ).length;
   };
 
   return (
@@ -177,20 +185,20 @@ export default function App() {
 
       {/* Main Column */}
       <div className="flex-1 md:pl-64 flex flex-col pb-20 md:pb-8">
-        <header className="sticky top-0 z-20 bg-[#0B121B]/95 backdrop-blur border-b border-[#233347] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 overflow-x-auto">
-            <span className="md:hidden font-bold text-sm text-teal-400 mr-1">MeshSOS</span>
-            <div className="inline-flex items-center rounded-lg bg-[#121C27] border border-[#233347] p-0.5">
+        <header className="sticky top-0 z-20 bg-[#0B121B]/95 backdrop-blur border-b border-[#233347] px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto">
+            <span className="md:hidden font-bold text-xs text-teal-400 shrink-0 mr-0.5">MeshSOS</span>
+            <div className="inline-flex items-center rounded-lg bg-[#121C27] border border-[#233347] p-0.5 shrink-0">
               {VALID_STATIONS.map((st) => {
                 const selected = activeStation === st;
-                const label = st === "ALL" ? "Command" : st.replace("_", " ");
+                const label = st === "ALL" ? "Command" : st.replace("PEER_", "Peer ");
                 return (
                   <button
                     key={st}
                     onClick={() =>
                       handleSelectStation(st, st === "ALL" ? activeTab : "messaging")
                     }
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition whitespace-nowrap cursor-pointer ${
+                    className={`px-2 sm:px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-medium transition whitespace-nowrap cursor-pointer ${
                       selected
                         ? "bg-teal-600 text-white"
                         : "text-[#94A3B8] hover:text-[#EDF2F7]"
@@ -203,7 +211,7 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex items-center gap-2 text-xs shrink-0">
             <span
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${
                 wsConnected

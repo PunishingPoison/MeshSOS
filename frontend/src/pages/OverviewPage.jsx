@@ -120,7 +120,14 @@ export default function OverviewPage({ snapshot, health, onRefresh, onSelectStat
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {peers.map((peer) => {
             const isMobileStation = peer.peer_id === "PEER_C";
-            const stationMsgs = peerMessages[peer.peer_id] || [];
+            const stationMsgs = Array.isArray(peerMessages[peer.peer_id])
+              ? peerMessages[peer.peer_id]
+              : messages.filter(
+                  (m) =>
+                    m.sender_id === peer.peer_id ||
+                    m.destination_id === peer.peer_id ||
+                    (m.route_trace || []).includes(peer.peer_id)
+                );
             const inboxCount = stationMsgs.filter((m) => m.destination_id === peer.peer_id).length;
             const localUrl = `/?peer=${peer.peer_id}`;
 

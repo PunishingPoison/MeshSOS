@@ -194,8 +194,8 @@ async def build_dashboard_snapshot(pm: PeerProcessManager) -> dict[str, Any]:
 
     messages = sorted(
         merged.values(),
-        key=lambda m: (0 if m.get("priority") == "HIGH" else 1, m.get("created_at", "")),
-        reverse=False,
+        key=lambda m: m.get("created_at", ""),
+        reverse=True,
     )
     topology = build_topology_payload(pm, statuses)
     metrics = aggregate_metrics(statuses, messages, ev_bundle["events"])
