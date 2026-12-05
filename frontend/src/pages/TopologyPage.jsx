@@ -108,7 +108,13 @@ export default function TopologyPage({ snapshot, onRefresh }) {
       )}
 
       <div className="h-[340px] sm:h-[400px] w-full bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
-        <ReactFlow nodes={nodes} edges={edges} fitView nodesDraggable={false}>
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          fitView
+          fitViewOptions={{ padding: 0.3 }}
+          nodesDraggable={false}
+        >
           <Background color="#1e293b" gap={20} />
           <Controls showInteractive={false} />
         </ReactFlow>

@@ -50,9 +50,13 @@ class LinkToggleRequest(BaseModel):
     cost: float | None = Field(default=None, gt=0.0)
 
 
-async def collect_aggregated_messages(pm: PeerProcessManager) -> list[dict[str, Any]]:
+async def collect_aggregated_messages(
+    pm: PeerProcessManager, reachable_peer_ids: list[str] | None = None
+) -> list[dict[str, Any]]:
     """Query reachable peers and merge message views by message_id."""
-    peer_ids = pm.list_peer_ids()
+    peer_ids = reachable_peer_ids if reachable_peer_ids is not None else pm.list_peer_ids()
+    if not peer_ids:
+        return []
     responses = await asyncio.gather(
         *(pm.query_peer(pid, "GET", "/control/messages?limit=200") for pid in peer_ids)
     )
@@ -98,9 +102,15 @@ async def collect_aggregated_messages(pm: PeerProcessManager) -> list[dict[str, 
     )
 
 
-async def collect_aggregated_events(pm: PeerProcessManager, limit: int = 150) -> dict[str, Any]:
+async def collect_aggregated_events(
+    pm: PeerProcessManager,
+    limit: int = 150,
+    reachable_peer_ids: list[str] | None = None,
+) -> dict[str, Any]:
     """Query reachable peers and merge recent delivery events and UDP packets."""
-    peer_ids = pm.list_peer_ids()
+    peer_ids = reachable_peer_ids if reachable_peer_ids is not None else pm.list_peer_ids()
+    if not peer_ids:
+        return {"events": [], "udp_packets": []}
     responses = await asyncio.gather(
         *(pm.query_peer(pid, "GET", f"/control/events?limit={limit}") for pid in peer_ids)
     )
@@ -128,8 +138,11 @@ async def collect_aggregated_events(pm: PeerProcessManager, limit: int = 150) ->
 async def build_dashboard_snapshot(pm: PeerProcessManager) -> dict[str, Any]:
     """Build full dashboard state snapshot for REST and WebSocket consumers."""
     statuses = await pm.get_all_statuses()
-    messages = await collect_aggregated_messages(pm)
-    ev_bundle = await collect_aggregated_events(pm, limit=150)
+    reachable_ids = [s["peer_id"] for s in statuses if s.get("reachable")]
+    messages, ev_bundle = await asyncio.gather(
+        collect_aggregated_messages(pm, reachable_peer_ids=reachable_ids),
+        collect_aggregated_events(pm, limit=150, reachable_peer_ids=reachable_ids),
+    )
     topology = build_topology_payload(pm, statuses)
     metrics = aggregate_metrics(statuses, messages, ev_bundle["events"])
     return {
@@ -149,9 +162,9 @@ def build_topology_payload(
     """Build nodes, logical links, and active routes from live peer snapshots."""
     status_by_id = {s["peer_id"]: s for s in statuses}
     default_positions = {
-        "PEER_A": {"x": 250, "y": 40},
-        "PEER_B": {"x": 80, "y": 240},
-        "PEER_C": {"x": 420, "y": 240},
+        "PEER_A": {"x": 240, "y": 30},
+        "PEER_B": {"x": 115, "y": 215},
+        "PEER_C": {"x": 385, "y": 215},
     }
     nodes = []
     for pid in pm.list_peer_ids():
@@ -251,6 +264,10 @@ def create_api_router() -> APIRouter:
             "peers_online": sum(1 for s in statuses if s.get("reachable")),
             "total_peers": len(statuses),
         }
+
+    @router.get("/snapshot")
+    async def get_snapshot(request: Request) -> dict[str, Any]:
+        return await build_dashboard_snapshot(_pm(request))
 
     @router.get("/peers")
     async def list_peers(request: Request) -> dict[str, Any]:

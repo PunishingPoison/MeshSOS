@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   LayoutDashboard,
   Share2,
@@ -30,6 +30,10 @@ const NAV_ITEMS = [
 export default function App() {
   const [activeTab, setActiveTab] = useState("overview");
   const { snapshot, health, wsConnected, connectionError, loading, refreshNow } = useDashboardData();
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [activeTab]);
 
   const renderPage = () => {
     switch (activeTab) {

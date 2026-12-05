@@ -58,8 +58,10 @@ class PeerProcessManager:
     ) -> dict[str, Any] | None:
         """Send a request to a peer's loopback control server; returns None if unreachable."""
         url = f"{self.control_base_url(peer_id)}{path}"
+        # Loopback connect succeeds in <1ms when online; 0.35s avoids Windows 2s SYN-retry stall on closed ports
+        timeout = httpx.Timeout(5.0, connect=0.35)
         try:
-            async with httpx.AsyncClient(timeout=5.0) as client:
+            async with httpx.AsyncClient(timeout=timeout) as client:
                 resp = await client.request(method, url, json=json_body)
                 if resp.status_code >= 400:
                     try:

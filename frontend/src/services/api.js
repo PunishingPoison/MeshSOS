@@ -23,6 +23,7 @@ async function request(path, options = {}) {
 
 export const api = {
   getHealth: () => request("/api/health"),
+  getSnapshot: () => request("/api/snapshot"),
   getPeers: () => request("/api/peers"),
   startAllPeers: () => request("/api/peers/start-all", { method: "POST" }),
   stopAllPeers: () => request("/api/peers/stop-all", { method: "POST" }),

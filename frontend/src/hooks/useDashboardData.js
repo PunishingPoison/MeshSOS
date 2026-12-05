@@ -21,24 +21,9 @@ export function useDashboardData() {
 
   const fetchFallback = useCallback(async () => {
     try {
-      const [h, p, m, t, e, met] = await Promise.all([
-        api.getHealth(),
-        api.getPeers(),
-        api.getMessages(),
-        api.getTopology(),
-        api.getEvents(150),
-        api.getMetrics(),
-      ]);
+      const [h, snap] = await Promise.all([api.getHealth(), api.getSnapshot()]);
       setHealth(h);
-      setSnapshot({
-        peers: p.peers || [],
-        messages: m.messages || [],
-        topology: t,
-        events: e.events || [],
-        udp_packets: e.udp_packets || [],
-        metrics: met,
-        timestamp: h.timestamp,
-      });
+      setSnapshot(snap);
       setConnectionError(null);
     } catch (err) {
       setConnectionError(
