@@ -6,7 +6,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -89,6 +89,8 @@ def create_dashboard_app(
 
         @app.get("/{full_path:path}", include_in_schema=False)
         async def serve_spa(full_path: str) -> FileResponse:
+            if full_path.startswith("api/") or full_path == "api" or full_path.startswith("ws/"):
+                raise HTTPException(status_code=404, detail=f"Not found: /{full_path}")
             candidate = (dist_dir / full_path).resolve()
             if full_path and candidate.is_file() and str(candidate).startswith(str(dist_dir.resolve())):
                 return FileResponse(str(candidate))

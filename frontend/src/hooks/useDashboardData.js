@@ -11,6 +11,24 @@ const EMPTY_STATE = {
   timestamp: null,
 };
 
+function normalizeSnapshot(raw) {
+  if (!raw || typeof raw !== "object") return EMPTY_STATE;
+  return {
+    peers: Array.isArray(raw.peers) ? raw.peers : [],
+    messages: Array.isArray(raw.messages) ? raw.messages : [],
+    topology: {
+      nodes: raw.topology?.nodes || [],
+      links: raw.topology?.links || [],
+      routes: raw.topology?.routes || [],
+      route_history: raw.topology?.route_history || [],
+    },
+    events: Array.isArray(raw.events) ? raw.events : [],
+    udp_packets: Array.isArray(raw.udp_packets) ? raw.udp_packets : [],
+    metrics: raw.metrics || null,
+    timestamp: raw.timestamp || null,
+  };
+}
+
 export function useDashboardData() {
   const [snapshot, setSnapshot] = useState(EMPTY_STATE);
   const [health, setHealth] = useState(null);
@@ -21,9 +39,32 @@ export function useDashboardData() {
 
   const fetchFallback = useCallback(async () => {
     try {
-      const [h, snap] = await Promise.all([api.getHealth(), api.getSnapshot()]);
+      const h = await api.getHealth();
       setHealth(h);
-      setSnapshot(snap);
+      try {
+        const snap = await api.getSnapshot();
+        setSnapshot(normalizeSnapshot(snap));
+      } catch {
+        // Backward-compatible fallback if backend server hasn't restarted onto /api/snapshot yet
+        const [p, m, t, e, met] = await Promise.all([
+          api.getPeers(),
+          api.getMessages(),
+          api.getTopology(),
+          api.getEvents(150),
+          api.getMetrics(),
+        ]);
+        setSnapshot(
+          normalizeSnapshot({
+            peers: p.peers,
+            messages: m.messages,
+            topology: t,
+            events: e.events,
+            udp_packets: e.udp_packets,
+            metrics: met,
+            timestamp: h.timestamp,
+          })
+        );
+      }
       setConnectionError(null);
     } catch (err) {
       setConnectionError(
@@ -76,7 +117,7 @@ export function useDashboardData() {
         try {
           const msg = JSON.parse(event.data);
           if (msg.data) {
-            setSnapshot(msg.data);
+            setSnapshot(normalizeSnapshot(msg.data));
             setLoading(false);
             setConnectionError(null);
           }
