@@ -11,6 +11,8 @@ from app.config.peer_config import PeerConfig
 from app.config.settings import PIDS_DIR
 from app.discovery.heartbeat import HeartbeatManager
 from app.discovery.peer_registry import PeerRegistry
+from app.messaging.message_manager import MessageManager
+from app.messaging.message_model import AcknowledgementMessage
 from app.monitoring.event_logger import configure_peer_logger, log_event
 from app.networking.connection_manager import ConnectionManager
 from app.networking.message_framing import WireEnvelope
@@ -64,18 +66,42 @@ class PeerNode:
             frame_handler=self._handle_tcp_frame,
             logger=self.logger,
         )
+        valid_peer_ids = {config.peer_id} | {kp.peer_id for kp in config.known_peers}
+        self.message_manager = MessageManager(
+            peer_id=config.peer_id,
+            protocol_version=config.protocol_version,
+            max_hops=config.max_hops,
+            valid_peer_ids=valid_peer_ids,
+            db=self.db,
+            registry=self.registry,
+            connection_manager=self.connection_manager,
+            logger=self.logger,
+        )
         self._shutdown_event: asyncio.Event | None = None
         self._started = False
 
     async def _handle_tcp_frame(
         self, envelope: WireEnvelope, ctx: PeerConnectionContext
     ) -> WireEnvelope | None:
-        """Default Phase 2 TCP frame handler for connectivity checks."""
+        """Dispatch incoming framed TCP envelopes to the messaging/control layers."""
         if envelope.msg_type == "PING":
             return WireEnvelope(
                 msg_type="PONG",
                 sender_peer_id=self.config.peer_id,
                 payload={"echo": envelope.payload, "remote_addr": ctx.remote_addr},
+            )
+        if envelope.msg_type == "DATA":
+            return await self.message_manager.handle_incoming_data(
+                envelope.payload,
+                from_peer_id=envelope.sender_peer_id,
+            )
+        if envelope.msg_type == "ACK":
+            ack = AcknowledgementMessage.model_validate(envelope.payload)
+            await self.message_manager.handle_incoming_ack(ack, envelope.sender_peer_id)
+            return WireEnvelope(
+                msg_type="ACK_RECEIPT",
+                sender_peer_id=self.config.peer_id,
+                payload={"ack_id": ack.ack_id},
             )
         return WireEnvelope(
             msg_type="ACK",
