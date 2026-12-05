@@ -10,6 +10,9 @@ from pathlib import Path
 from app.config.peer_config import PeerConfig
 from app.config.settings import PIDS_DIR
 from app.monitoring.event_logger import configure_peer_logger, log_event
+from app.networking.connection_manager import ConnectionManager
+from app.networking.message_framing import WireEnvelope
+from app.networking.tcp_server import PeerConnectionContext
 from app.storage.database import DatabaseManager
 
 
@@ -25,8 +28,31 @@ class PeerNode:
             log_path=config.resolved_log_path(),
         )
         self.db = DatabaseManager(config.resolved_db_path())
+        self.connection_manager = ConnectionManager(
+            peer_id=config.peer_id,
+            host=config.host,
+            tcp_port=config.tcp_port,
+            frame_handler=self._handle_tcp_frame,
+            logger=self.logger,
+        )
         self._shutdown_event: asyncio.Event | None = None
         self._started = False
+
+    async def _handle_tcp_frame(
+        self, envelope: WireEnvelope, ctx: PeerConnectionContext
+    ) -> WireEnvelope | None:
+        """Default Phase 2 TCP frame handler for connectivity checks."""
+        if envelope.msg_type == "PING":
+            return WireEnvelope(
+                msg_type="PONG",
+                sender_peer_id=self.config.peer_id,
+                payload={"echo": envelope.payload, "remote_addr": ctx.remote_addr},
+            )
+        return WireEnvelope(
+            msg_type="ACK",
+            sender_peer_id=self.config.peer_id,
+            payload={"received_type": envelope.msg_type},
+        )
 
     def _write_pid_file(self) -> None:
         self.pid_dir.mkdir(parents=True, exist_ok=True)
@@ -47,6 +73,7 @@ class PeerNode:
 
         self._shutdown_event = asyncio.Event()
         self.db.connect()
+        await self.connection_manager.start()
         self.db.upsert_peer(
             peer_id=self.config.peer_id,
             ip_address=self.config.host,
@@ -103,6 +130,7 @@ class PeerNode:
 
         self._started = False
         try:
+            await self.connection_manager.stop()
             self.db.upsert_peer(
                 peer_id=self.config.peer_id,
                 ip_address=self.config.host,

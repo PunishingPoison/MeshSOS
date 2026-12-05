@@ -159,9 +159,9 @@ def test_three_independent_peer_processes_and_isolated_shutdown(tmp_path: Path) 
         # Verify structured JSON logs contain PEER_STARTED for each peer
         for cfg in loaded_configs:
             lines = cfg.resolved_log_path().read_text(encoding="utf-8").strip().splitlines()
-            first_entry = json.loads(lines[0])
-            assert first_entry["peer_id"] == cfg.peer_id
-            assert first_entry["event"] == "PEER_STARTED"
+            entries = [json.loads(line) for line in lines]
+            assert all(entry["peer_id"] == cfg.peer_id for entry in entries)
+            assert any(entry["event"] == "PEER_STARTED" for entry in entries)
     finally:
         for proc in procs:
             if proc.poll() is None:
