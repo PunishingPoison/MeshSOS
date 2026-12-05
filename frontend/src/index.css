@@ -1,0 +1,10 @@
+@import "tailwindcss";
+@import "@xyflow/react/dist/style.css";
+
+:root {
+  color-scheme: dark;
+}
+
+.react-flow__attribution {
+  display: none;
+}
