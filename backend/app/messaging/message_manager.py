@@ -1,7 +1,8 @@
-"""Core message creation, validation, deduplication, and delivery orchestration."""
+"""Core message creation, validation, deduplication, multi-hop forwarding, and ACK routing."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -21,12 +22,13 @@ from app.monitoring.event_logger import log_event
 from app.networking.connection_manager import ConnectionManager
 from app.networking.message_framing import WireEnvelope
 from app.networking.tcp_client import TCPTransportError
+from app.routing.routing_table import RoutingTable
 from app.storage.database import DatabaseManager
 from app.storage.message_repository import MessageRepository
 
 
 class MessageManager:
-    """Handles message lifecycle for a single peer (Phase 4 direct messaging; extended in Phases 5-6)."""
+    """Handles direct messaging and multi-hop forwarding for a single peer."""
 
     def __init__(
         self,
@@ -36,6 +38,7 @@ class MessageManager:
         valid_peer_ids: set[str],
         db: DatabaseManager,
         registry: PeerRegistry,
+        routing_table: RoutingTable,
         connection_manager: ConnectionManager,
         logger: logging.Logger,
     ) -> None:
@@ -44,6 +47,7 @@ class MessageManager:
         self.max_hops = max_hops
         self.db = db
         self.registry = registry
+        self.routing_table = routing_table
         self.connection_manager = connection_manager
         self.logger = logger
 
@@ -55,6 +59,19 @@ class MessageManager:
         )
         self.duplicate_suppressed_count: int = 0
         self.rejected_message_count: int = 0
+        self._background_tasks: set[asyncio.Task[None]] = set()
+
+    def _spawn_task(self, coro: Any) -> None:
+        task = asyncio.create_task(coro)
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
+
+    async def shutdown(self) -> None:
+        for task in list(self._background_tasks):
+            task.cancel()
+        if self._background_tasks:
+            await asyncio.gather(*self._background_tasks, return_exceptions=True)
+            self._background_tasks.clear()
 
     async def send_message(
         self,
@@ -63,7 +80,7 @@ class MessageManager:
         priority: MessagePriority | str = MessagePriority.NORMAL,
         ttl_seconds: float | None = None,
     ) -> dict[str, Any]:
-        """Create a MeshMessage and send it directly to destination_id (Phase 4)."""
+        """Create a MeshMessage and transmit it to the shortest-path next hop."""
         expires_at: str | None = None
         if ttl_seconds is not None:
             expires_at = (
@@ -87,12 +104,36 @@ class MessageManager:
             details={"destination_id": destination_id, "priority": msg.priority.value},
         )
 
-        peer = self.registry.get(destination_id)
-        if peer is None:
-            self.repo.update_status(msg.message_id, MessageStatus.FAILED, last_error="Unknown destination")
+        route = self.routing_table.get_route(destination_id)
+        next_hop = route.next_hop if route is not None else None
+        if next_hop is None:
+            # Check if destination is known and link is enabled even before discovery settles
+            link = self.routing_table.graph.get_link(self.peer_id, destination_id)
+            peer_rec = self.registry.get(destination_id)
+            if peer_rec is not None and peer_rec.status == "ONLINE" and (link is None or link.enabled):
+                next_hop = destination_id
+
+        if next_hop is None:
+            self.repo.update_status(
+                msg.message_id,
+                MessageStatus.FAILED,
+                last_error=f"No available route to {destination_id}",
+            )
+            self.db.record_event(
+                peer_id=self.peer_id,
+                event_type="MESSAGE_FAILED",
+                message_id=msg.message_id,
+                details={"error": f"No available route to {destination_id}"},
+            )
             return self.repo.get_message(msg.message_id) or {}
 
-        # Increment hop_count for transmission to next hop
+        next_peer = self.registry.get(next_hop)
+        if next_peer is None:
+            self.repo.update_status(
+                msg.message_id, MessageStatus.FAILED, last_error=f"Unknown next hop {next_hop}"
+            )
+            return self.repo.get_message(msg.message_id) or {}
+
         wire_msg = msg.model_copy(update={"hop_count": 1, "previous_hop": self.peer_id})
         try:
             self.repo.update_status(msg.message_id, MessageStatus.SENT)
@@ -100,14 +141,17 @@ class MessageManager:
                 peer_id=self.peer_id,
                 event_type="MESSAGE_SENT",
                 message_id=msg.message_id,
-                details={"next_hop": destination_id},
+                details={
+                    "next_hop": next_hop,
+                    "planned_path": route.path if route else [self.peer_id, next_hop],
+                },
             )
             response = await self.connection_manager.send(
-                host=peer.ip_address,
-                port=peer.tcp_port,
+                host=next_peer.ip_address,
+                port=next_peer.tcp_port,
                 msg_type="DATA",
                 payload=wire_msg.model_dump(mode="json"),
-                expected_peer_id=destination_id,
+                expected_peer_id=next_hop,
                 expect_response=True,
             )
             if response is not None and response.msg_type == "ACK":
@@ -119,7 +163,7 @@ class MessageManager:
                 peer_id=self.peer_id,
                 event_type="MESSAGE_FAILED",
                 message_id=msg.message_id,
-                details={"error": str(exc)},
+                details={"next_hop": next_hop, "error": str(exc)},
             )
 
         return self.repo.get_message(msg.message_id) or {}
@@ -127,7 +171,7 @@ class MessageManager:
     async def handle_incoming_data(
         self, raw_payload: dict[str, Any], from_peer_id: str
     ) -> WireEnvelope:
-        """Validate, deduplicate, and accept an incoming DATA message."""
+        """Validate, deduplicate, and accept or forward an incoming DATA message."""
         validation = self.validator.validate(raw_payload)
         if not validation.valid or validation.message is None:
             self.rejected_message_count += 1
@@ -184,49 +228,41 @@ class MessageManager:
             )
 
         if msg.destination_id == self.peer_id:
-            trace = list(msg.route_trace)
-            if self.peer_id not in trace:
-                trace.append(self.peer_id)
-            delivered_msg = msg.model_copy(update={"route_trace": trace})
+            return self._accept_at_destination(msg)
 
-            created_dt = datetime.fromisoformat(msg.created_at)
-            if created_dt.tzinfo is None:
-                created_dt = created_dt.replace(tzinfo=timezone.utc)
-            latency_ms = round(max(0.0, (datetime.now(timezone.utc) - created_dt).total_seconds() * 1000.0), 2)
+        return await self._forward_message(msg, from_peer_id)
 
-            self.repo.save_message(delivered_msg, MessageStatus.DELIVERED)
-            self.dedup.mark_processed(msg.message_id, AckType.DELIVERED.value)
-            self.db.record_event(
-                peer_id=self.peer_id,
-                event_type="MESSAGE_DELIVERED",
-                message_id=msg.message_id,
-                details={"route_trace": trace, "hop_count": msg.hop_count, "latency_ms": latency_ms},
-            )
-            log_event(
-                self.logger,
-                event_type="MESSAGE_DELIVERED",
-                message=f"Delivered message {msg.message_id} from {msg.sender_id}",
-                details={"hop_count": msg.hop_count, "route_trace": trace, "latency_ms": latency_ms},
-            )
-            ack = build_ack(
-                delivered_msg,
-                AckType.DELIVERED,
-                origin_peer_id=self.peer_id,
-                hop_path=trace,
-                details={"hop_count": msg.hop_count, "latency_ms": latency_ms},
-            )
-            return WireEnvelope(
-                msg_type="ACK",
-                sender_peer_id=self.peer_id,
-                payload=ack.model_dump(mode="json"),
-            )
+    def _accept_at_destination(self, msg: MeshMessage) -> WireEnvelope:
+        trace = list(msg.route_trace)
+        if self.peer_id not in trace:
+            trace.append(self.peer_id)
+        delivered_msg = msg.model_copy(update={"route_trace": trace})
 
-        # Direct-only fallback for Phase 4 (replaced by routing/store-and-forward in Phases 5-6)
+        created_dt = datetime.fromisoformat(msg.created_at)
+        if created_dt.tzinfo is None:
+            created_dt = created_dt.replace(tzinfo=timezone.utc)
+        latency_ms = round(max(0.0, (datetime.now(timezone.utc) - created_dt).total_seconds() * 1000.0), 2)
+
+        self.repo.save_message(delivered_msg, MessageStatus.DELIVERED)
+        self.dedup.mark_processed(msg.message_id, AckType.DELIVERED.value)
+        self.db.record_event(
+            peer_id=self.peer_id,
+            event_type="MESSAGE_DELIVERED",
+            message_id=msg.message_id,
+            details={"route_trace": trace, "hop_count": msg.hop_count, "latency_ms": latency_ms},
+        )
+        log_event(
+            self.logger,
+            event_type="MESSAGE_DELIVERED",
+            message=f"Delivered message {msg.message_id} from {msg.sender_id}",
+            details={"hop_count": msg.hop_count, "route_trace": trace, "latency_ms": latency_ms},
+        )
         ack = build_ack(
-            msg,
-            AckType.FAILED,
+            delivered_msg,
+            AckType.DELIVERED,
             origin_peer_id=self.peer_id,
-            details={"error": f"Peer {self.peer_id} is not configured for forwarding yet"},
+            hop_path=trace,
+            details={"hop_count": msg.hop_count, "latency_ms": latency_ms},
         )
         return WireEnvelope(
             msg_type="ACK",
@@ -234,10 +270,116 @@ class MessageManager:
             payload=ack.model_dump(mode="json"),
         )
 
+    async def _forward_message(self, msg: MeshMessage, from_peer_id: str) -> WireEnvelope:
+        """Forward a message asynchronously toward its destination without blocking the inbound connection."""
+        if msg.hop_count >= msg.max_hops:
+            self.rejected_message_count += 1
+            ack = build_ack(
+                msg,
+                AckType.FAILED,
+                origin_peer_id=self.peer_id,
+                details={
+                    "error_code": "MAX_HOPS_EXCEEDED",
+                    "error_detail": f"Cannot forward: hop_count {msg.hop_count} reached max_hops {msg.max_hops}",
+                },
+            )
+            return WireEnvelope(
+                msg_type="ACK",
+                sender_peer_id=self.peer_id,
+                payload=ack.model_dump(mode="json"),
+            )
+
+        trace = list(msg.route_trace)
+        if self.peer_id not in trace:
+            trace.append(self.peer_id)
+
+        next_hop = self.routing_table.get_next_hop(msg.destination_id)
+        if next_hop is None:
+            ack = build_ack(
+                msg,
+                AckType.FAILED,
+                origin_peer_id=self.peer_id,
+                hop_path=trace,
+                details={"error": f"No route from {self.peer_id} to {msg.destination_id}"},
+            )
+            return WireEnvelope(
+                msg_type="ACK",
+                sender_peer_id=self.peer_id,
+                payload=ack.model_dump(mode="json"),
+            )
+
+        forwarded_msg = msg.model_copy(
+            update={
+                "hop_count": msg.hop_count + 1,
+                "previous_hop": self.peer_id,
+                "route_trace": trace,
+            }
+        )
+        self.repo.save_message(forwarded_msg, MessageStatus.FORWARDED)
+        self.dedup.mark_processed(msg.message_id, MessageStatus.FORWARDED.value)
+        self.db.record_event(
+            peer_id=self.peer_id,
+            event_type="MESSAGE_FORWARDED",
+            message_id=msg.message_id,
+            details={
+                "from_peer": from_peer_id,
+                "next_hop": next_hop,
+                "hop_count": forwarded_msg.hop_count,
+                "route_trace": trace,
+            },
+        )
+        log_event(
+            self.logger,
+            event_type="MESSAGE_FORWARDED",
+            message=f"Forwarding message {msg.message_id} to {next_hop} (hop {forwarded_msg.hop_count})",
+            details={"next_hop": next_hop, "route_trace": trace},
+        )
+
+        self._spawn_task(self._deliver_to_next_hop(forwarded_msg, next_hop))
+        return WireEnvelope(
+            msg_type="HOP_ACCEPTED",
+            sender_peer_id=self.peer_id,
+            payload={"message_id": msg.message_id, "next_hop": next_hop},
+        )
+
+    async def _deliver_to_next_hop(self, forwarded_msg: MeshMessage, next_hop: str) -> None:
+        peer = self.registry.get(next_hop)
+        if peer is None:
+            ack = build_ack(
+                forwarded_msg,
+                AckType.FAILED,
+                origin_peer_id=self.peer_id,
+                details={"error": f"Unknown next hop {next_hop}"},
+            )
+            await self.route_ack_back(ack)
+            return
+
+        try:
+            response = await self.connection_manager.send(
+                host=peer.ip_address,
+                port=peer.tcp_port,
+                msg_type="DATA",
+                payload=forwarded_msg.model_dump(mode="json"),
+                expected_peer_id=next_hop,
+                expect_response=True,
+            )
+            if response is not None and response.msg_type == "ACK":
+                ack = AcknowledgementMessage.model_validate(response.payload)
+                await self.handle_incoming_ack(ack, response.sender_peer_id)
+        except TCPTransportError as exc:
+            self.repo.update_status(forwarded_msg.message_id, MessageStatus.FAILED, last_error=str(exc))
+            ack = build_ack(
+                forwarded_msg,
+                AckType.FAILED,
+                origin_peer_id=self.peer_id,
+                details={"error": str(exc)},
+            )
+            await self.route_ack_back(ack)
+
     async def handle_incoming_ack(
         self, ack: AcknowledgementMessage, from_peer_id: str
     ) -> None:
-        """Process an incoming STORED/DELIVERED/FAILED acknowledgement."""
+        """Process an incoming ACK or forward it toward ack.target_peer_id."""
         if ack.target_peer_id == self.peer_id:
             if ack.ack_type == AckType.DELIVERED:
                 self.repo.update_status(
@@ -276,3 +418,66 @@ class MessageManager:
                     message_id=ack.message_id,
                     details=ack.details,
                 )
+            return
+
+        # Relay peer: update local record and route ACK back toward original sender
+        if ack.ack_type == AckType.DELIVERED:
+            self.repo.update_status(
+                ack.message_id,
+                MessageStatus.DELIVERED,
+                hop_count=ack.details.get("hop_count"),
+            )
+            self.dedup.mark_processed(ack.message_id, AckType.DELIVERED.value)
+            self.db.record_event(
+                peer_id=self.peer_id,
+                event_type="RELAY_DELIVERY_CONFIRMED",
+                message_id=ack.message_id,
+                details={"hop_path": ack.hop_path},
+            )
+        await self.route_ack_back(ack)
+
+    async def route_ack_back(self, ack: AcknowledgementMessage) -> None:
+        """Route an acknowledgement back to target_peer_id via reverse_route or Dijkstra fallback."""
+        next_reverse_hop: str | None = None
+        if self.peer_id in ack.reverse_route:
+            idx = ack.reverse_route.index(self.peer_id)
+            if idx + 1 < len(ack.reverse_route):
+                candidate = ack.reverse_route[idx + 1]
+                link = self.routing_table.graph.get_link(self.peer_id, candidate)
+                if self.registry.get(candidate) is not None and (link is None or link.enabled):
+                    peer_rec = self.registry.get(candidate)
+                    if peer_rec is not None and peer_rec.status == "ONLINE":
+                        next_reverse_hop = candidate
+
+        if next_reverse_hop is None:
+            next_reverse_hop = self.routing_table.get_next_hop(ack.target_peer_id)
+
+        if next_reverse_hop is None:
+            log_event(
+                self.logger,
+                event_type="ACK_RETURN_FAILED",
+                message=f"No reverse route to return {ack.ack_type.value} ACK to {ack.target_peer_id}",
+                level=logging.WARNING,
+                details={"message_id": ack.message_id},
+            )
+            return
+
+        peer = self.registry.get(next_reverse_hop)
+        if peer is None:
+            return
+        try:
+            await self.connection_manager.send(
+                host=peer.ip_address,
+                port=peer.tcp_port,
+                msg_type="ACK",
+                payload=ack.model_dump(mode="json"),
+                expected_peer_id=next_reverse_hop,
+                expect_response=True,
+            )
+        except TCPTransportError as exc:
+            log_event(
+                self.logger,
+                event_type="ACK_RETURN_ERROR",
+                message=f"Failed sending ACK for {ack.message_id} to {next_reverse_hop}: {exc}",
+                level=logging.WARNING,
+            )

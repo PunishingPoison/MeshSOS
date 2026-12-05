@@ -18,6 +18,8 @@ from app.networking.connection_manager import ConnectionManager
 from app.networking.message_framing import WireEnvelope
 from app.networking.tcp_server import PeerConnectionContext
 from app.networking.udp_discovery import UdpDiscoveryService
+from app.routing.network_graph import NetworkGraph
+from app.routing.routing_table import RoutingTable
 from app.storage.database import DatabaseManager
 
 
@@ -39,6 +41,18 @@ class PeerNode:
             db=self.db,
             logger=self.logger,
         )
+        self.network_graph = NetworkGraph(
+            local_peer_id=config.peer_id,
+            known_peers=config.known_peers,
+        )
+        self.routing_table = RoutingTable(
+            local_peer_id=config.peer_id,
+            graph=self.network_graph,
+            db=self.db,
+            logger=self.logger,
+        )
+        self.registry.register_status_callback(self._on_peer_status_changed)
+
         self.udp_discovery = UdpDiscoveryService(
             peer_id=config.peer_id,
             host=config.host,
@@ -74,11 +88,32 @@ class PeerNode:
             valid_peer_ids=valid_peer_ids,
             db=self.db,
             registry=self.registry,
+            routing_table=self.routing_table,
             connection_manager=self.connection_manager,
             logger=self.logger,
         )
         self._shutdown_event: asyncio.Event | None = None
         self._started = False
+
+    def _on_peer_status_changed(self, peer_id: str, new_status: str) -> None:
+        is_online = new_status == "ONLINE"
+        if self.network_graph.set_node_status(peer_id, is_online):
+            self.routing_table.recalculate(reason=f"PEER_{new_status}:{peer_id}")
+
+    def set_logical_link(
+        self, peer_a: str, peer_b: str, enabled: bool, cost: float | None = None
+    ) -> bool:
+        """Enable or disable a logical link on this peer and recalculate routes."""
+        changed = self.network_graph.set_link(peer_a, peer_b, enabled=enabled, cost=cost)
+        if changed:
+            action = "LINK_ENABLED" if enabled else "LINK_DISABLED"
+            self.db.record_event(
+                peer_id=self.config.peer_id,
+                event_type=action,
+                details={"peer_a": peer_a, "peer_b": peer_b, "enabled": enabled, "cost": cost},
+            )
+            self.routing_table.recalculate(reason=f"{action}:{peer_a}-{peer_b}")
+        return changed
 
     async def _handle_tcp_frame(
         self, envelope: WireEnvelope, ctx: PeerConnectionContext
@@ -102,6 +137,18 @@ class PeerNode:
                 msg_type="ACK_RECEIPT",
                 sender_peer_id=self.config.peer_id,
                 payload={"ack_id": ack.ack_id},
+            )
+        if envelope.msg_type == "LINK_CONTROL":
+            self.set_logical_link(
+                peer_a=envelope.payload["peer_a"],
+                peer_b=envelope.payload["peer_b"],
+                enabled=bool(envelope.payload["enabled"]),
+                cost=envelope.payload.get("cost"),
+            )
+            return WireEnvelope(
+                msg_type="LINK_CONTROL_OK",
+                sender_peer_id=self.config.peer_id,
+                payload={"links": self.network_graph.list_links()},
             )
         return WireEnvelope(
             msg_type="ACK",
@@ -188,6 +235,7 @@ class PeerNode:
 
         self._started = False
         try:
+            await self.message_manager.shutdown()
             await self.heartbeat_manager.stop()
             await self.udp_discovery.stop()
             await self.connection_manager.stop()
