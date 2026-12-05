@@ -30,7 +30,7 @@
     }
   ],
   "security": {
-    "tls_enabled": false,
+    "tls_enabled": true,
     "ca_cert_path": "backend/certificates/ca.crt",
     "cert_path": "backend/certificates/peer_c.crt",
     "key_path": "backend/certificates/peer_c.key",

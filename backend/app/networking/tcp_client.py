@@ -70,8 +70,12 @@ class AsyncTCPClient:
                 return None
 
             response = await read_frame(reader, read_timeout=self.io_timeout)
+            if response is None:
+                raise TCPTransportError(
+                    f"Peer {host}:{port} closed connection without response (possible TLS/auth rejection)"
+                )
             return response
-        except (asyncio.TimeoutError, OSError, ssl.SSLError, FramingError) as exc:
+        except (asyncio.TimeoutError, OSError, ssl.SSLError, FramingError, TCPTransportError) as exc:
             log_event(
                 self.logger,
                 event_type="TCP_SEND_FAILED",

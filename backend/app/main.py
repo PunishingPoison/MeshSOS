@@ -20,6 +20,8 @@ from app.networking.tcp_server import PeerConnectionContext
 from app.networking.udp_discovery import UdpDiscoveryService
 from app.routing.network_graph import NetworkGraph
 from app.routing.routing_table import RoutingTable
+from app.security.certificate_manager import get_certificate_sha256_fingerprint
+from app.security.tls_context import create_client_ssl_context, create_server_ssl_context
 from app.storage.database import DatabaseManager
 
 
@@ -35,6 +37,19 @@ class PeerNode:
             log_path=config.resolved_log_path(),
         )
         self.db = DatabaseManager(config.resolved_db_path())
+        self.security_failure_count: int = 0
+
+        server_ssl = None
+        client_ssl = None
+        cert_fingerprint: str | None = None
+        if config.security.tls_enabled:
+            ca_path = config.security.resolved_ca_cert_path()
+            cert_path = config.security.resolved_cert_path()
+            key_path = config.security.resolved_key_path()
+            server_ssl = create_server_ssl_context(ca_path, cert_path, key_path)
+            client_ssl = create_client_ssl_context(ca_path, cert_path, key_path)
+            cert_fingerprint = get_certificate_sha256_fingerprint(cert_path)
+
         self.registry = PeerRegistry(
             local_peer_id=config.peer_id,
             known_peers=config.known_peers,
@@ -60,7 +75,7 @@ class PeerNode:
             udp_port=config.udp_port,
             protocol_version=config.protocol_version,
             certificate_identity=config.security.cert_identity,
-            certificate_fingerprint=None,
+            certificate_fingerprint=cert_fingerprint,
             registry=self.registry,
             logger=self.logger,
             discovery_interval_sec=config.discovery_interval_sec,
@@ -79,6 +94,10 @@ class PeerNode:
             tcp_port=config.tcp_port,
             frame_handler=self._handle_tcp_frame,
             logger=self.logger,
+            server_ssl_context=server_ssl,
+            client_ssl_context=client_ssl,
+            require_tls=config.security.tls_enabled,
+            on_security_failure=self._record_security_failure,
         )
         valid_peer_ids = {config.peer_id} | {kp.peer_id for kp in config.known_peers}
         self.message_manager = MessageManager(
@@ -94,6 +113,14 @@ class PeerNode:
         )
         self._shutdown_event: asyncio.Event | None = None
         self._started = False
+
+    def _record_security_failure(self, event_type: str, reason: str) -> None:
+        self.security_failure_count += 1
+        self.db.record_event(
+            peer_id=self.config.peer_id,
+            event_type="SECURITY_FAILURE",
+            details={"security_event": event_type, "reason": reason},
+        )
 
     def _on_peer_status_changed(self, peer_id: str, new_status: str) -> None:
         is_online = new_status == "ONLINE"
