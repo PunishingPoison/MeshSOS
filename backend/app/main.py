@@ -142,6 +142,8 @@ class PeerNode:
                 details={"peer_a": peer_a, "peer_b": peer_b, "enabled": enabled, "cost": cost},
             )
             self.routing_table.recalculate(reason=f"{action}:{peer_a}-{peer_b}")
+            if enabled and self._started:
+                self.message_manager.notify_route_recovered()
         return changed
 
     async def _handle_tcp_frame(

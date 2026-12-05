@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from dataclasses import dataclass
 
 from app.monitoring.event_logger import log_event
@@ -37,6 +38,8 @@ class RoutingTable:
         self._lock = threading.RLock()
         self._routes: dict[str, RouteEntry] = {}
         self.route_history: list[dict] = []
+        self._route_disrupted_at: dict[str, float] = {}
+        self.recovery_events: list[dict] = []
 
     def recalculate(self, reason: str = "TOPOLOGY_UPDATE") -> dict[str, RouteEntry]:
         """Recompute all shortest paths using Dijkstra and log any changes."""
@@ -55,6 +58,7 @@ class RoutingTable:
                     )
 
             all_dests = set(self._routes.keys()) | set(new_routes.keys())
+            now_mono = time.monotonic()
             for dest in sorted(all_dests):
                 old_entry = self._routes.get(dest)
                 new_entry = new_routes.get(dest)
@@ -82,6 +86,35 @@ class RoutingTable:
                         message=f"Route to {dest} updated: {old_path} -> {new_path} ({reason})",
                         details=change_record,
                     )
+
+                    if old_path is not None and new_path is None:
+                        self._route_disrupted_at[dest] = now_mono
+                    elif new_path is not None and (
+                        dest in self._route_disrupted_at
+                        or (old_path is not None and reason.startswith(("PEER_OFFLINE", "LINK_DISABLED")))
+                    ):
+                        start_t = self._route_disrupted_at.pop(dest, now_mono)
+                        recovery_ms = round(max(0.0, (now_mono - start_t) * 1000.0), 2)
+                        rec_event = {
+                            "timestamp": utc_now_iso(),
+                            "destination_id": dest,
+                            "old_path": old_path,
+                            "recovered_path": new_path,
+                            "recovery_time_ms": recovery_ms,
+                            "reason": reason,
+                        }
+                        self.recovery_events.append(rec_event)
+                        self.db.record_event(
+                            peer_id=self.local_peer_id,
+                            event_type="ROUTE_RECOVERED",
+                            details=rec_event,
+                        )
+                        log_event(
+                            self.logger,
+                            event_type="ROUTE_RECOVERED",
+                            message=f"Recovered route to {dest}: {new_path} in {recovery_ms}ms",
+                            details=rec_event,
+                        )
 
             self._routes = new_routes
             return dict(self._routes)

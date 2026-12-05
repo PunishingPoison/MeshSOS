@@ -104,6 +104,11 @@ class MessageManager:
         if self._running:
             self._spawn_task(self.flush_pending_messages(ignore_schedule=True))
 
+    def notify_route_recovered(self) -> None:
+        """Immediately flush pending messages when a logical link or alternate route becomes available."""
+        if self._running:
+            self._spawn_task(self.flush_pending_messages(ignore_schedule=True))
+
     async def _retry_loop(self) -> None:
         try:
             while self._running:
