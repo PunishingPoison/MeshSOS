@@ -99,6 +99,8 @@ class PeerNode:
         is_online = new_status == "ONLINE"
         if self.network_graph.set_node_status(peer_id, is_online):
             self.routing_table.recalculate(reason=f"PEER_{new_status}:{peer_id}")
+        if is_online:
+            self.message_manager.notify_peer_online(peer_id)
 
     def set_logical_link(
         self, peer_a: str, peer_b: str, enabled: bool, cost: float | None = None
@@ -179,6 +181,7 @@ class PeerNode:
         self.udp_discovery.tcp_port = self.connection_manager.server.port
         await self.udp_discovery.start()
         await self.heartbeat_manager.start()
+        self.message_manager.start_retry_worker()
         self.db.upsert_peer(
             peer_id=self.config.peer_id,
             ip_address=self.config.host,
