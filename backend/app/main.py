@@ -1,0 +1,126 @@
+"""Independent MeshSOS peer runtime lifecycle (Phase 1 foundation)."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from pathlib import Path
+
+from app.config.peer_config import PeerConfig
+from app.config.settings import PIDS_DIR
+from app.monitoring.event_logger import configure_peer_logger, log_event
+from app.storage.database import DatabaseManager
+
+
+class PeerNode:
+    """Represents a single independent MeshSOS peer process."""
+
+    def __init__(self, config: PeerConfig, pid_dir: Path | None = None) -> None:
+        self.config = config
+        self.pid_dir = pid_dir or PIDS_DIR
+        self.pid_file = self.pid_dir / f"{config.peer_id.lower()}.pid"
+        self.logger: logging.Logger = configure_peer_logger(
+            peer_id=config.peer_id,
+            log_path=config.resolved_log_path(),
+        )
+        self.db = DatabaseManager(config.resolved_db_path())
+        self._shutdown_event: asyncio.Event | None = None
+        self._started = False
+
+    def _write_pid_file(self) -> None:
+        self.pid_dir.mkdir(parents=True, exist_ok=True)
+        self.pid_file.write_text(str(os.getpid()), encoding="utf-8")
+
+    def _remove_pid_file(self) -> None:
+        if self.pid_file.exists():
+            try:
+                if self.pid_file.read_text(encoding="utf-8").strip() == str(os.getpid()):
+                    self.pid_file.unlink()
+            except OSError:
+                pass
+
+    async def start(self) -> None:
+        """Initialize peer database, register local identity, and enter active state."""
+        if self._started:
+            return
+
+        self._shutdown_event = asyncio.Event()
+        self.db.connect()
+        self.db.upsert_peer(
+            peer_id=self.config.peer_id,
+            ip_address=self.config.host,
+            tcp_port=self.config.tcp_port,
+            udp_port=self.config.udp_port,
+            status="ONLINE",
+            certificate_identity=self.config.security.cert_identity,
+        )
+        self.db.record_event(
+            peer_id=self.config.peer_id,
+            event_type="PEER_STARTED",
+            details={
+                "pid": os.getpid(),
+                "host": self.config.host,
+                "tcp_port": self.config.tcp_port,
+                "udp_port": self.config.udp_port,
+                "db_path": str(self.config.resolved_db_path()),
+            },
+        )
+        self._write_pid_file()
+        self._started = True
+
+        log_event(
+            self.logger,
+            event_type="PEER_STARTED",
+            message=f"Peer {self.config.peer_id} started successfully",
+            details={
+                "host": self.config.host,
+                "tcp_port": self.config.tcp_port,
+                "udp_port": self.config.udp_port,
+                "db_path": str(self.config.resolved_db_path()),
+                "protocol_version": self.config.protocol_version,
+            },
+        )
+
+    async def run_until_stopped(self) -> None:
+        """Run the peer process until shutdown is requested."""
+        await self.start()
+        assert self._shutdown_event is not None
+        try:
+            await self._shutdown_event.wait()
+        finally:
+            await self.stop()
+
+    def request_shutdown(self) -> None:
+        """Signal the peer event loop to shut down cleanly."""
+        if self._shutdown_event is not None:
+            self._shutdown_event.set()
+
+    async def stop(self) -> None:
+        """Persist offline status, close resources, and remove PID file."""
+        if not self._started:
+            return
+
+        self._started = False
+        try:
+            self.db.upsert_peer(
+                peer_id=self.config.peer_id,
+                ip_address=self.config.host,
+                tcp_port=self.config.tcp_port,
+                udp_port=self.config.udp_port,
+                status="OFFLINE",
+                certificate_identity=self.config.security.cert_identity,
+            )
+            self.db.record_event(
+                peer_id=self.config.peer_id,
+                event_type="PEER_STOPPED",
+                details={"pid": os.getpid()},
+            )
+            log_event(
+                self.logger,
+                event_type="PEER_STOPPED",
+                message=f"Peer {self.config.peer_id} stopped cleanly",
+            )
+        finally:
+            self._remove_pid_file()
+            self.db.close()

@@ -1,0 +1,39 @@
+{
+  "peer_id": "PEER_C",
+  "host": "127.0.0.1",
+  "tcp_port": 50003,
+  "udp_port": 51003,
+  "db_path": "backend/data/peer_c.db",
+  "log_path": "backend/data/logs/peer_c.log",
+  "protocol_version": "1.0",
+  "local_mode": true,
+  "heartbeat_interval_sec": 2.0,
+  "peer_timeout_sec": 6.0,
+  "discovery_interval_sec": 2.0,
+  "max_hops": 5,
+  "known_peers": [
+    {
+      "peer_id": "PEER_A",
+      "host": "127.0.0.1",
+      "tcp_port": 50001,
+      "udp_port": 51001,
+      "link_enabled": true,
+      "link_cost": 1.0
+    },
+    {
+      "peer_id": "PEER_B",
+      "host": "127.0.0.1",
+      "tcp_port": 50002,
+      "udp_port": 51002,
+      "link_enabled": true,
+      "link_cost": 1.0
+    }
+  ],
+  "security": {
+    "tls_enabled": false,
+    "ca_cert_path": "backend/certificates/ca.crt",
+    "cert_path": "backend/certificates/peer_c.crt",
+    "key_path": "backend/certificates/peer_c.key",
+    "cert_identity": "PEER_C"
+  }
+}
