@@ -253,12 +253,21 @@ class PeerNode:
 
         self._shutdown_event = asyncio.Event()
         self.db.connect()
-        await self.connection_manager.start()
-        self.udp_discovery.tcp_port = self.connection_manager.server.port
-        await self.udp_discovery.start()
-        await self.heartbeat_manager.start()
-        self.message_manager.start_retry_worker()
-        await self.control_server.start()
+        try:
+            await self.connection_manager.start()
+            self.udp_discovery.tcp_port = self.connection_manager.server.port
+            await self.udp_discovery.start()
+            await self.heartbeat_manager.start()
+            self.message_manager.start_retry_worker()
+            await self.control_server.start()
+        except Exception:
+            await self.message_manager.shutdown()
+            await self.heartbeat_manager.stop()
+            await self.udp_discovery.stop()
+            await self.connection_manager.stop()
+            await self.control_server.stop()
+            self.db.close()
+            raise
         from app.storage.database import utc_now_iso
         self._started_at_iso = utc_now_iso()
         self.db.upsert_peer(

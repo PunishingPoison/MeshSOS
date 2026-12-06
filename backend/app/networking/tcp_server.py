@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import socket
 import ssl
+import sys
 from dataclasses import dataclass
 from typing import Awaitable, Callable
 
@@ -81,13 +83,26 @@ class AsyncTCPServer:
         if self.require_tls and self.ssl_context is None:
             raise RuntimeError("TLS is required but no SSLContext was provided")
 
-        self._server = await asyncio.start_server(
-            self._accept_client,
-            host=self.host,
-            port=self.port,
-            ssl=self.ssl_context,
-            reuse_address=True,
-        )
+        if sys.platform == "win32":
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            sock.bind((self.host, self.port))
+            sock.listen(128)
+            sock.setblocking(False)
+            self._server = await asyncio.start_server(
+                self._accept_client,
+                sock=sock,
+                ssl=self.ssl_context,
+            )
+        else:
+            self._server = await asyncio.start_server(
+                self._accept_client,
+                host=self.host,
+                port=self.port,
+                ssl=self.ssl_context,
+                reuse_address=True,
+            )
         # Update bound port if 0 was passed in tests
         sockets = self._server.sockets
         if sockets:

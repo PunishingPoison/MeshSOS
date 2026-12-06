@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -111,14 +112,31 @@ def test_isolated_sqlite_databases_and_schema(tmp_path: Path) -> None:
         db_c.close()
 
 
+def _free_port(udp: bool = False) -> int:
+    kind = socket.SOCK_DGRAM if udp else socket.SOCK_STREAM
+    with socket.socket(socket.AF_INET, kind) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
 def test_three_independent_peer_processes_and_isolated_shutdown(tmp_path: Path) -> None:
     run_peer_script = PROJECT_ROOT / "backend" / "run_peer.py"
     temp_configs: list[Path] = []
     loaded_configs: list[PeerConfig] = []
 
-    for idx, src_cfg_path in enumerate(CONFIG_FILES):
+    endpoints = {
+        "PEER_A": (_free_port(False), _free_port(True), _free_port(False)),
+        "PEER_B": (_free_port(False), _free_port(True), _free_port(False)),
+        "PEER_C": (_free_port(False), _free_port(True), _free_port(False)),
+    }
+
+    for src_cfg_path in CONFIG_FILES:
         raw = json.loads(src_cfg_path.read_text(encoding="utf-8"))
-        name = raw["peer_id"].lower()
+        pid = raw["peer_id"]
+        name = pid.lower()
+        raw["tcp_port"], raw["udp_port"], raw["control_port"] = endpoints[pid]
+        for kp in raw.get("known_peers", []):
+            kp["tcp_port"], kp["udp_port"], _ = endpoints[kp["peer_id"]]
         raw["db_path"] = str(tmp_path / f"{name}.db")
         raw["log_path"] = str(tmp_path / f"{name}.log")
         temp_cfg = tmp_path / f"{name}.json"

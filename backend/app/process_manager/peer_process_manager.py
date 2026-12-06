@@ -143,6 +143,20 @@ class PeerProcessManager:
                 return status
         return status
 
+    @staticmethod
+    def _kill_pid_tree(os_pid: int) -> None:
+        if sys.platform == "win32":
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(os_pid)],
+                capture_output=True,
+                check=False,
+            )
+        else:
+            try:
+                os.kill(os_pid, signal.SIGTERM)
+            except OSError:
+                pass
+
     async def stop_peer(self, peer_id: str) -> dict[str, Any]:
         pid = self.validate_peer_id(peer_id)
         # Prefer graceful shutdown via loopback control API
@@ -154,21 +168,19 @@ class PeerProcessManager:
                 self._managed_procs.pop(pid, None)
                 return status
 
-        # Fallback to managed Popen or PID file if control shutdown didn't finish
+        # Fallback: terminate full process tree (handles Windows .venv launcher shim + child)
         proc = self._managed_procs.pop(pid, None)
         if proc is not None and proc.poll() is None:
-            proc.terminate()
+            self._kill_pid_tree(proc.pid)
+        os_pid = self._read_pid_file(pid)
+        if os_pid is not None:
+            self._kill_pid_tree(os_pid)
+        pid_file = self.pid_dir / f"{pid.lower()}.pid"
+        if pid_file.exists():
             try:
-                proc.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-        else:
-            os_pid = self._read_pid_file(pid)
-            if os_pid is not None:
-                try:
-                    os.kill(os_pid, signal.SIGTERM)
-                except OSError:
-                    pass
+                pid_file.unlink()
+            except OSError:
+                pass
 
         await asyncio.sleep(0.15)
         return await self.get_peer_status(pid)

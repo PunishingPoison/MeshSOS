@@ -86,8 +86,9 @@ class UdpDiscoveryService:
 
         loop = asyncio.get_running_loop()
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         if sys.platform == "win32":
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             # Prevent Windows WSAECONNRESET (ICMP Port Unreachable) from breaking the asyncio UDP reader
             _sio_udp_connreset = -1744830452  # 0x9800000C
             _bytes_ret = ctypes.c_ulong(0)
@@ -106,6 +107,8 @@ class UdpDiscoveryService:
                 )
             except OSError:
                 pass
+        else:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         if self.broadcast_enabled:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         sock.bind((self.host, self.udp_port))

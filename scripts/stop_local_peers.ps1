@@ -26,8 +26,8 @@ foreach ($PeerId in $Peers) {
     $PeerPid = [int]$RawPid.Trim()
     $Proc = Get-Process -Id $PeerPid -ErrorAction SilentlyContinue
     if ($null -ne $Proc) {
-        Stop-Process -Id $PeerPid -Force
-        Write-Output "Stopped $PeerId (PID $PeerPid)."
+        & taskkill /F /T /PID $PeerPid 2>$null | Out-Null
+        Write-Output "Stopped $PeerId process tree (PID $PeerPid)."
     } else {
         Write-Output "$PeerId process (PID $PeerPid) was not active."
     }
