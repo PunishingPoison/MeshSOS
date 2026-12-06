@@ -36,6 +36,30 @@ class PeerProcessManager:
         self._configs: dict[str, PeerConfig] = {
             pid: load_peer_config(path) for pid, path in self.peer_config_paths.items()
         }
+        self._http_client: httpx.AsyncClient | None = None
+        self._http_loop: asyncio.AbstractEventLoop | None = None
+
+    def _get_http_client(self) -> httpx.AsyncClient:
+        """Return a reused loop-local AsyncClient without loading Windows SSL CA stores."""
+        loop = asyncio.get_running_loop()
+        if (
+            self._http_client is None
+            or self._http_client.is_closed
+            or self._http_loop is not loop
+        ):
+            self._http_client = httpx.AsyncClient(
+                verify=False,
+                timeout=httpx.Timeout(8.0, connect=0.6),
+                limits=httpx.Limits(max_connections=30, max_keepalive_connections=10),
+            )
+            self._http_loop = loop
+        return self._http_client
+
+    async def aclose(self) -> None:
+        if self._http_client is not None and not self._http_client.is_closed:
+            await self._http_client.aclose()
+        self._http_client = None
+        self._http_loop = None
 
     def validate_peer_id(self, peer_id: str) -> str:
         normalized = peer_id.strip().upper()
@@ -58,18 +82,16 @@ class PeerProcessManager:
     ) -> dict[str, Any] | None:
         """Send a request to a peer's loopback control server; returns None if unreachable."""
         url = f"{self.control_base_url(peer_id)}{path}"
-        # Loopback connect succeeds in <1ms when online; 0.35s avoids Windows 2s SYN-retry stall on closed ports
-        timeout = httpx.Timeout(5.0, connect=0.35)
+        client = self._get_http_client()
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                resp = await client.request(method, url, json=json_body)
-                if resp.status_code >= 400:
-                    try:
-                        err = resp.json()
-                    except Exception:
-                        err = {"error": resp.text}
-                    return {"_http_error": resp.status_code, **err}
-                return resp.json()
+            resp = await client.request(method, url, json=json_body)
+            if resp.status_code >= 400:
+                try:
+                    err = resp.json()
+                except Exception:
+                    err = {"error": resp.text}
+                return {"_http_error": resp.status_code, **err}
+            return resp.json()
         except httpx.HTTPError:
             return None
 

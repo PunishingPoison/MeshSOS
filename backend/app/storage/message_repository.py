@@ -104,7 +104,30 @@ class MessageRepository:
                 """,
                 (limit,),
             ).fetchall()
-            return [self._enrich_message_row(conn, dict(r)) for r in rows]
+            if not rows:
+                return []
+
+            msg_dicts = [dict(r) for r in rows]
+            msg_ids = [m["message_id"] for m in msg_dicts]
+            placeholders = ",".join("?" for _ in msg_ids)
+            ev_rows = conn.execute(
+                f"""
+                SELECT event_id, message_id, peer_id, event_type, event_timestamp, details
+                FROM delivery_events
+                WHERE message_id IN ({placeholders})
+                ORDER BY event_timestamp ASC
+                """,
+                msg_ids,
+            ).fetchall()
+
+            events_by_msg: dict[str, list[Any]] = {mid: [] for mid in msg_ids}
+            for ev in ev_rows:
+                events_by_msg[ev["message_id"]].append(ev)
+
+            return [
+                self._attach_events(m, events_by_msg.get(m["message_id"], []))
+                for m in msg_dicts
+            ]
 
     def _enrich_message_row(self, conn: Any, msg_dict: dict[str, Any]) -> dict[str, Any]:
         events = conn.execute(
@@ -116,6 +139,9 @@ class MessageRepository:
             """,
             (msg_dict["message_id"],),
         ).fetchall()
+        return self._attach_events(msg_dict, events)
+
+    def _attach_events(self, msg_dict: dict[str, Any], events: list[Any]) -> dict[str, Any]:
         parsed_events = []
         route_trace: list[str] = []
         latency_ms: float | None = None

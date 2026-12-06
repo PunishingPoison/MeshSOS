@@ -90,6 +90,14 @@ class PeerControlServer:
 
             status_code, resp_body = await self._dispatch(method, target, body_obj)
             await self._send_json(writer, status_code, resp_body)
+        except asyncio.IncompleteReadError as exc:
+            if len(exc.partial) > 0:
+                log_event(
+                    self.node.logger,
+                    event_type="CONTROL_SERVER_ERROR",
+                    message=f"Incomplete control request: {exc}",
+                    level=logging.WARNING,
+                )
         except Exception as exc:
             log_event(
                 self.node.logger,

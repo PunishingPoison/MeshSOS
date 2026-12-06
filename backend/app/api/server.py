@@ -44,6 +44,7 @@ def create_dashboard_app(
                 await broadcaster
             except asyncio.CancelledError:
                 pass
+            await pm.aclose()
 
     app = FastAPI(
         title="MeshSOS Dashboard API",
