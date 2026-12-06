@@ -94,6 +94,9 @@ def create_dashboard_app(
             candidate = (dist_dir / full_path).resolve()
             if full_path and candidate.is_file() and str(candidate).startswith(str(dist_dir.resolve())):
                 return FileResponse(str(candidate))
-            return FileResponse(str(dist_dir / "index.html"))
+            return FileResponse(
+                str(dist_dir / "index.html"),
+                headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+            )
 
     return app

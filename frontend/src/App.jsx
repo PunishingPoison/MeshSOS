@@ -23,7 +23,7 @@ const VALID_STATIONS = ["ALL", "PEER_A", "PEER_B", "PEER_C"];
 
 const NAV_ITEMS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "messaging", label: "Messages", icon: MessageSquare },
+  { id: "messaging", label: "Chat", icon: MessageSquare },
   { id: "topology", label: "Topology", icon: Share2 },
   { id: "peers", label: "Peers", icon: Server },
   { id: "monitoring", label: "Monitor", icon: Activity },

@@ -1,16 +1,40 @@
 import React, { useState } from "react";
-import { Play, Square, RefreshCw, ExternalLink, Copy, Check, Smartphone, Laptop } from "lucide-react";
+import {
+  Play,
+  Square,
+  RefreshCw,
+  ExternalLink,
+  Copy,
+  Check,
+  Smartphone,
+  Laptop,
+  CheckCircle2,
+  Circle,
+  Link2,
+  Link2Off,
+} from "lucide-react";
 import { api } from "../services/api.js";
 import { MetricTile, StatusBadge } from "../components/StatusBadge.jsx";
 
 export default function OverviewPage({ snapshot, health, onRefresh, onSelectStation }) {
   const [busy, setBusy] = useState(false);
+  const [demoBusy, setDemoBusy] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [copiedPeer, setCopiedPeer] = useState(null);
 
   const peers = snapshot.peers || [];
   const messages = snapshot.messages || [];
   const peerMessages = snapshot.peer_messages || {};
+  const links = snapshot.topology?.links || [];
+
+  const peersMap = {};
+  for (const p of peers) peersMap[p.peer_id] = p;
+
+  const linkAC = links.find(
+    (l) =>
+      (l.source === "PEER_A" && l.target === "PEER_C") ||
+      (l.source === "PEER_C" && l.target === "PEER_A")
+  );
 
   const overview = snapshot.metrics?.overview || {
     total_peers: peers.length || 3,
@@ -38,11 +62,24 @@ export default function OverviewPage({ snapshot, health, onRefresh, onSelectStat
     setActionError(null);
     try {
       await fn();
-      await onRefresh();
+      onRefresh();
     } catch (err) {
       setActionError(err.message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const runDemoAction = async (tag, fn) => {
+    setDemoBusy(tag);
+    setActionError(null);
+    try {
+      await fn();
+      onRefresh();
+    } catch (err) {
+      setActionError(err.message);
+    } finally {
+      setDemoBusy(null);
     }
   };
 
@@ -55,6 +92,15 @@ export default function OverviewPage({ snapshot, health, onRefresh, onSelectStat
       // Clipboard may require HTTPS on some mobile browsers
     }
   };
+
+  const hasDirectDelivered = messages.some(
+    (m) => m.status === "DELIVERED" && Number(m.hop_count) <= 1
+  );
+  const hasMultiHopDelivered = messages.some(
+    (m) => m.status === "DELIVERED" && Number(m.hop_count) >= 2
+  );
+  const hasOfflineFlushed = (snapshot.metrics?.offline_delivery_time?.count ?? 0) > 0;
+  const hasRecoveredRoute = (snapshot.metrics?.recovery_time?.count ?? 0) > 0;
 
   return (
     <div className="space-y-6">
@@ -71,7 +117,7 @@ export default function OverviewPage({ snapshot, health, onRefresh, onSelectStat
             />
           </div>
           <p className="text-sm text-[#94A3B8]">
-            Monitor three independent TLS 1.3 peers, toggle logical links, and dispatch messages across laptop and mobile stations.
+            Control three independent peer processes, open dedicated chats on laptop and phone, and walk through live self-healing scenarios.
           </p>
         </div>
 
@@ -110,7 +156,7 @@ export default function OverviewPage({ snapshot, health, onRefresh, onSelectStat
       <section className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1">
           <h2 className="text-sm font-semibold text-[#EDF2F7]">
-            Peer stations (two on laptop, one on mobile)
+            Open peer chats (two on laptop, one on phone)
           </h2>
           <span className="text-xs text-[#94A3B8]">
             Each station shows only the messages persisted in that peer&apos;s SQLite database.
@@ -145,14 +191,14 @@ export default function OverviewPage({ snapshot, health, onRefresh, onSelectStat
                         <Laptop className="w-4 h-4 text-teal-400" />
                       )}
                       <span className="font-semibold text-sm text-[#EDF2F7]">
-                        {peer.peer_id.replace("_", " ")}
+                        {peer.peer_id.replace("PEER_", "Peer ")}
                       </span>
                     </div>
                     <StatusBadge value={peer.reachable ? "ONLINE" : "OFFLINE"} />
                   </div>
 
                   <div className="text-xs text-[#94A3B8]">
-                    {isMobileStation ? "Recommended for mobile phone browser" : "Recommended for laptop browser tab"}
+                    {isMobileStation ? "Open this station on your mobile phone" : "Open in a laptop browser tab"}
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
@@ -198,7 +244,7 @@ export default function OverviewPage({ snapshot, health, onRefresh, onSelectStat
                     onClick={() => onSelectStation(peer.peer_id, "messaging")}
                     className="flex-1 py-2 px-3 rounded-lg text-xs font-medium bg-[#172433] hover:bg-[#1E2F42] text-[#EDF2F7] border border-[#233347] transition cursor-pointer"
                   >
-                    Switch here
+                    Open chat here
                   </button>
                   <a
                     href={localUrl}
@@ -212,6 +258,189 @@ export default function OverviewPage({ snapshot, health, onRefresh, onSelectStat
               </div>
             );
           })}
+        </div>
+      </section>
+
+      {/* Interactive Live Demo Guide */}
+      <section className="bg-[#121C27] border border-[#233347] rounded-xl p-4 sm:p-5 space-y-3.5">
+        <div>
+          <h2 className="text-base font-semibold text-[#EDF2F7]">Guided live demonstration</h2>
+          <p className="text-xs text-[#94A3B8] mt-0.5">
+            Follow these five steps with Peer A and Peer B open on laptop tabs and Peer C open on your phone.
+          </p>
+        </div>
+
+        <div className="space-y-2.5">
+          {/* Step 1 */}
+          <div className="p-3 rounded-xl bg-[#0B121B] border border-[#233347] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              {overview.active_peers === 3 ? (
+                <CheckCircle2 className="w-4 h-4 text-teal-400 mt-0.5 shrink-0" />
+              ) : (
+                <Circle className="w-4 h-4 text-[#64748B] mt-0.5 shrink-0" />
+              )}
+              <div>
+                <div className="text-sm font-medium text-[#EDF2F7]">
+                  1. Start peers &amp; UDP discovery
+                </div>
+                <div className="text-xs text-[#94A3B8]">
+                  Launch Peer A, B, and C processes and let them discover each other via UDP.
+                </div>
+              </div>
+            </div>
+            <button
+              disabled={demoBusy !== null}
+              onClick={() => runDemoAction("start", api.startAllPeers)}
+              className="shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white cursor-pointer"
+            >
+              {demoBusy === "start" ? "Starting..." : "Start all 3"}
+            </button>
+          </div>
+
+          {/* Step 2 */}
+          <div className="p-3 rounded-xl bg-[#0B121B] border border-[#233347] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              {hasDirectDelivered ? (
+                <CheckCircle2 className="w-4 h-4 text-teal-400 mt-0.5 shrink-0" />
+              ) : (
+                <Circle className="w-4 h-4 text-[#64748B] mt-0.5 shrink-0" />
+              )}
+              <div>
+                <div className="text-sm font-medium text-[#EDF2F7]">
+                  2. Direct TLS 1.3 chat (Peer A to Peer C)
+                </div>
+                <div className="text-xs text-[#94A3B8]">
+                  In the Peer A tab, send a message to Peer C. Watch it arrive live on your phone in 1 hop (Peer B will not see it).
+                </div>
+              </div>
+            </div>
+            <button
+              onClick={() => onSelectStation("PEER_A", "messaging")}
+              className="shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#172433] hover:bg-[#1E2F42] text-[#EDF2F7] border border-[#233347] cursor-pointer"
+            >
+              Go to Peer A chat
+            </button>
+          </div>
+
+          {/* Step 3 */}
+          <div className="p-3 rounded-xl bg-[#0B121B] border border-[#233347] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              {hasMultiHopDelivered ? (
+                <CheckCircle2 className="w-4 h-4 text-teal-400 mt-0.5 shrink-0" />
+              ) : (
+                <Circle className="w-4 h-4 text-[#64748B] mt-0.5 shrink-0" />
+              )}
+              <div>
+                <div className="text-sm font-medium text-[#EDF2F7]">
+                  3. Multi-hop forwarding via Peer B
+                </div>
+                <div className="text-xs text-[#94A3B8]">
+                  Disable the direct Peer A–C link, then send a message from Peer A to Peer C. Peer B will relay it (2 hops).
+                </div>
+              </div>
+            </div>
+            <button
+              disabled={demoBusy !== null}
+              onClick={() =>
+                runDemoAction("link-ac", () =>
+                  linkAC?.enabled === false
+                    ? api.enableLink("PEER_A", "PEER_C")
+                    : api.disableLink("PEER_A", "PEER_C")
+                )
+              }
+              className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
+                linkAC?.enabled === false
+                  ? "bg-teal-500/15 text-teal-300 border-teal-500/30"
+                  : "bg-rose-500/15 text-rose-300 border-rose-500/30"
+              }`}
+            >
+              {linkAC?.enabled === false ? (
+                <>
+                  <Link2 className="w-3.5 h-3.5" /> Enable A–C link
+                </>
+              ) : (
+                <>
+                  <Link2Off className="w-3.5 h-3.5" /> Disable A–C link
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Step 4 */}
+          <div className="p-3 rounded-xl bg-[#0B121B] border border-[#233347] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              {hasOfflineFlushed ? (
+                <CheckCircle2 className="w-4 h-4 text-teal-400 mt-0.5 shrink-0" />
+              ) : (
+                <Circle className="w-4 h-4 text-[#64748B] mt-0.5 shrink-0" />
+              )}
+              <div>
+                <div className="text-sm font-medium text-[#EDF2F7]">
+                  4. Store-and-forward when Peer C goes offline
+                </div>
+                <div className="text-xs text-[#94A3B8]">
+                  Stop Peer C, send a message from Peer A (see Peer B hold it in SQLite), then start Peer C again to watch automatic delivery.
+                </div>
+              </div>
+            </div>
+            <button
+              disabled={demoBusy !== null}
+              onClick={() =>
+                runDemoAction("toggle-c", () =>
+                  peersMap.PEER_C?.reachable ? api.stopPeer("PEER_C") : api.startPeer("PEER_C")
+                )
+              }
+              className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-white cursor-pointer ${
+                peersMap.PEER_C?.reachable
+                  ? "bg-rose-600 hover:bg-rose-500"
+                  : "bg-teal-600 hover:bg-teal-500"
+              }`}
+            >
+              {demoBusy === "toggle-c"
+                ? "Updating..."
+                : peersMap.PEER_C?.reachable
+                ? "Stop Peer C"
+                : "Start Peer C"}
+            </button>
+          </div>
+
+          {/* Step 5 */}
+          <div className="p-3 rounded-xl bg-[#0B121B] border border-[#233347] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              {hasRecoveredRoute ? (
+                <CheckCircle2 className="w-4 h-4 text-teal-400 mt-0.5 shrink-0" />
+              ) : (
+                <Circle className="w-4 h-4 text-[#64748B] mt-0.5 shrink-0" />
+              )}
+              <div>
+                <div className="text-sm font-medium text-[#EDF2F7]">
+                  5. Self-healing route recovery (Stop Peer B)
+                </div>
+                <div className="text-xs text-[#94A3B8]">
+                  With A–C enabled, stop Peer B and wait ~6s. Peer A detects the timeout and automatically reroutes directly to Peer C.
+                </div>
+              </div>
+            </div>
+            <button
+              disabled={demoBusy !== null}
+              onClick={() =>
+                runDemoAction("toggle-b", () =>
+                  peersMap.PEER_B?.reachable ? api.stopPeer("PEER_B") : api.startPeer("PEER_B")
+                )
+              }
+              className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-white cursor-pointer ${
+                peersMap.PEER_B?.reachable
+                  ? "bg-rose-600 hover:bg-rose-500"
+                  : "bg-teal-600 hover:bg-teal-500"
+              }`}
+            >
+              {demoBusy === "toggle-b"
+                ? "Updating..."
+                : peersMap.PEER_B?.reachable
+                ? "Stop Peer B"
+                : "Start Peer B"}
+            </button>
+          </div>
         </div>
       </section>
 
