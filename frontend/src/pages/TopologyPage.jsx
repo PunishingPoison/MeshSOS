@@ -29,12 +29,14 @@ export default function TopologyPage({ snapshot, onRefresh }) {
         data: {
           label: (
             <div className="text-center px-2 py-1">
-              <div className="font-semibold text-xs text-[#EDF2F7]">{n.id.replace("_", " ")}</div>
-              <div className="text-[11px] font-mono-tabular text-[#94A3B8]">
+              <div className="font-semibold text-xs text-slate-900">
+                {n.id.replace("PEER_", "Peer ")}
+              </div>
+              <div className="text-[11px] font-mono-tabular text-slate-500">
                 TCP {n.tcp_port} ({online ? "Online" : "Offline"})
               </div>
               {n.pending_count > 0 && (
-                <div className="text-[11px] text-amber-300 mt-0.5 font-medium">
+                <div className="text-[11px] text-amber-700 mt-0.5 font-semibold">
                   Queued: {n.pending_count}
                 </div>
               )}
@@ -42,12 +44,14 @@ export default function TopologyPage({ snapshot, onRefresh }) {
           ),
         },
         style: {
-          background: online ? "#122929" : "#28141C",
-          color: "#EDF2F7",
-          border: `2px solid ${online ? "#14B8A6" : "#F43F5E"}`,
-          borderRadius: "12px",
-          width: 156,
-          boxShadow: online ? "0 0 20px rgba(20, 184, 166, 0.16)" : "none",
+          background: "#FFFFFF",
+          color: "#0F172A",
+          border: `2px solid ${online ? "#0F766E" : "#E11D48"}`,
+          borderRadius: "14px",
+          width: 158,
+          boxShadow: online
+            ? "0 4px 14px rgba(15, 118, 110, 0.12)"
+            : "0 2px 8px rgba(225, 29, 72, 0.08)",
         },
       };
     });
@@ -57,20 +61,20 @@ export default function TopologyPage({ snapshot, onRefresh }) {
     return (snapshot.topology?.links || []).map((lnk) => {
       const isHighlighted = lnk.active && activeForwardEdges.has(lnk.id);
       const stroke = !lnk.enabled
-        ? "#475569"
+        ? "#94A3B8"
         : lnk.active
         ? isHighlighted
-          ? "#F59E0B"
-          : "#14B8A6"
-        : "#F43F5E";
+          ? "#D97706"
+          : "#0F766E"
+        : "#E11D48";
       return {
         id: lnk.id,
         source: lnk.source,
         target: lnk.target,
         animated: Boolean(isHighlighted),
         label: !lnk.enabled ? "Disabled" : lnk.active ? `Cost ${lnk.cost}` : "Offline",
-        labelStyle: { fill: "#EDF2F7", fontSize: 11, fontWeight: 500 },
-        labelBgStyle: { fill: "#0B121B", fillOpacity: 0.92 },
+        labelStyle: { fill: "#0F172A", fontSize: 11, fontWeight: 600 },
+        labelBgStyle: { fill: "#FFFFFF", fillOpacity: 0.95 },
         style: {
           stroke,
           strokeWidth: isHighlighted ? 3 : 2,
@@ -99,20 +103,20 @@ export default function TopologyPage({ snapshot, onRefresh }) {
 
   return (
     <div className="space-y-5">
-      <div className="bg-[#121C27] border border-[#233347] rounded-xl p-4">
-        <h1 className="text-lg font-semibold text-[#EDF2F7]">Logical overlay topology</h1>
-        <p className="text-xs text-[#94A3B8] mt-1">
-          Disabling a logical link forces Dijkstra route recalculation across surviving paths without shutting down any peer process.
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <h1 className="text-lg font-semibold text-slate-900">Logical overlay topology</h1>
+        <p className="text-xs text-slate-500 mt-1">
+          Disabling a logical link forces Dijkstra route recalculation across surviving paths without terminating any peer process.
         </p>
       </div>
 
       {error && (
-        <div className="p-3 rounded-lg bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200">
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
           {error}
         </div>
       )}
 
-      <div className="h-[340px] sm:h-[400px] w-full bg-[#121C27] border border-[#233347] rounded-xl overflow-hidden">
+      <div className="h-[340px] sm:h-[400px] w-full bg-[#F1F5F9] border border-slate-200 rounded-2xl overflow-hidden">
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -120,27 +124,28 @@ export default function TopologyPage({ snapshot, onRefresh }) {
           fitViewOptions={{ padding: 0.3 }}
           nodesDraggable={false}
         >
-          <Background color="#1E2B3A" gap={22} />
+          <Background color="#CBD5E1" gap={22} />
           <Controls showInteractive={false} />
         </ReactFlow>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-[#121C27] border border-[#233347] rounded-xl p-4 space-y-3">
-          <h2 className="text-sm font-semibold text-[#EDF2F7] flex items-center gap-2">
-            <Link2 className="w-4 h-4 text-teal-400" /> Logical link switches
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-3">
+          <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+            <Link2 className="w-4 h-4 text-teal-700" /> Logical link switches
           </h2>
           <div className="space-y-2.5">
             {(snapshot.topology?.links || []).map((lnk) => (
               <div
                 key={lnk.id}
-                className="flex items-center justify-between gap-3 p-3 rounded-lg bg-[#0B121B] border border-[#233347]"
+                className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200/80"
               >
                 <div>
-                  <div className="text-sm font-medium text-[#EDF2F7]">
-                    {lnk.source.replace("_", " ")} and {lnk.target.replace("_", " ")}
+                  <div className="text-sm font-medium text-slate-900">
+                    {lnk.source.replace("PEER_", "Peer ")} and{" "}
+                    {lnk.target.replace("PEER_", "Peer ")}
                   </div>
-                  <div className="text-xs text-[#94A3B8]">
+                  <div className="text-xs text-slate-500">
                     {lnk.enabled
                       ? lnk.active
                         ? "Active link"
@@ -151,10 +156,10 @@ export default function TopologyPage({ snapshot, onRefresh }) {
                 <button
                   disabled={busyLink === lnk.id}
                   onClick={() => toggleLink(lnk)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
                     lnk.enabled
-                      ? "bg-rose-500/15 text-rose-300 border-rose-500/30 hover:bg-rose-500/25"
-                      : "bg-teal-500/15 text-teal-300 border-teal-500/30 hover:bg-teal-500/25"
+                      ? "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
+                      : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
                   }`}
                 >
                   {lnk.enabled ? (
@@ -172,12 +177,12 @@ export default function TopologyPage({ snapshot, onRefresh }) {
           </div>
         </div>
 
-        <div className="bg-[#121C27] border border-[#233347] rounded-xl p-4 space-y-3">
-          <h2 className="text-sm font-semibold text-[#EDF2F7] flex items-center gap-2">
-            <GitBranch className="w-4 h-4 text-sky-400" /> Active Dijkstra routes
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-3">
+          <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+            <GitBranch className="w-4 h-4 text-teal-700" /> Active Dijkstra routes
           </h2>
           {(snapshot.topology?.routes || []).length === 0 ? (
-            <div className="text-xs text-[#64748B] py-4">
+            <div className="text-xs text-slate-400 py-4">
               Start at least two peers to observe UDP discovery and shortest-path computation.
             </div>
           ) : (
@@ -185,18 +190,18 @@ export default function TopologyPage({ snapshot, onRefresh }) {
               {snapshot.topology.routes.map((r, idx) => (
                 <div
                   key={`${r.source_id}-${r.destination_id}-${idx}`}
-                  className="flex items-center justify-between text-xs p-2.5 rounded-lg bg-[#0B121B] border border-[#233347]"
+                  className="flex items-center justify-between text-xs p-2.5 rounded-xl bg-slate-50 border border-slate-200/80"
                 >
-                  <div className="flex flex-wrap items-center gap-1.5 font-mono-tabular text-[#EDF2F7]">
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono-tabular text-slate-800">
                     {r.path.map((node, i) => (
                       <React.Fragment key={`${node}-${i}`}>
                         <span>{node.replace("PEER_", "Peer ")}</span>
-                        {i < r.path.length - 1 && <span className="text-[#64748B]">/</span>}
+                        {i < r.path.length - 1 && <span className="text-slate-400">/</span>}
                       </React.Fragment>
                     ))}
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-[#94A3B8]">Next: {r.next_hop.replace("PEER_", "")}</span>
+                    <span className="text-slate-500">Next: {r.next_hop.replace("PEER_", "")}</span>
                     <StatusBadge value="NORMAL" label={`Cost ${r.cost}`} />
                   </div>
                 </div>

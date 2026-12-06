@@ -74,10 +74,10 @@ export default function ResultsPage({ snapshot }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-[#121C27] border border-[#233347] rounded-xl p-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div>
-          <h1 className="text-lg font-semibold text-[#EDF2F7]">Measured experiment results</h1>
-          <p className="text-xs text-[#94A3B8] mt-1">
+          <h1 className="text-lg font-semibold text-slate-900">Measured experiment results</h1>
+          <p className="text-xs text-slate-500 mt-1">
             {m?.environment_note ||
               "All metrics are computed strictly from real overlay runs with zero simulated values."}
           </p>
@@ -85,13 +85,13 @@ export default function ResultsPage({ snapshot }) {
         <div className="flex gap-2">
           <button
             onClick={downloadJson}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-teal-600 hover:bg-teal-500 text-white transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white transition cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" /> Export JSON
           </button>
           <button
             onClick={downloadCsv}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-[#172433] hover:bg-[#1E2F42] text-[#EDF2F7] border border-[#233347] transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 transition cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" /> Export CSV
           </button>
@@ -102,7 +102,7 @@ export default function ResultsPage({ snapshot }) {
         <MetricTile
           label="Avg delivery latency"
           value={fmtMs(m?.delivery_latency)}
-          tone="text-teal-300"
+          tone="text-teal-700"
           hint={`Samples: ${m?.delivery_latency?.count ?? 0}`}
         />
         <MetricTile
@@ -112,7 +112,7 @@ export default function ResultsPage({ snapshot }) {
               ? `${m.delivery_success_rate.rate_pct}%`
               : "No samples"
           }
-          tone="text-teal-300"
+          tone="text-emerald-700"
           hint={`${m?.delivery_success_rate?.delivered ?? 0} of ${
             m?.delivery_success_rate?.total ?? 0
           } messages`}
@@ -120,82 +120,86 @@ export default function ResultsPage({ snapshot }) {
         <MetricTile
           label="Avg recovery time"
           value={fmtMs(m?.recovery_time)}
-          tone="text-amber-300"
+          tone="text-amber-700"
           hint={`Samples: ${m?.recovery_time?.count ?? 0}`}
         />
         <MetricTile
           label="Avg discovery time"
           value={fmtMs(m?.discovery_time)}
-          tone="text-sky-300"
+          tone="text-slate-900"
           hint={`Samples: ${m?.discovery_time?.count ?? 0}`}
         />
         <MetricTile
           label="Avg offline delivery"
           value={fmtMs(m?.offline_delivery_time)}
-          tone="text-teal-300"
+          tone="text-teal-700"
           hint={`Samples: ${m?.offline_delivery_time?.count ?? 0}`}
         />
         <MetricTile
           label="Duplicate processing"
           value={m?.duplicate_metrics?.duplicate_processed_count ?? 0}
-          tone="text-[#EDF2F7]"
+          tone="text-slate-900"
           hint={`Suppressed duplicates: ${m?.duplicate_metrics?.duplicate_suppressed_count ?? 0}`}
         />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-[#121C27] border border-[#233347] rounded-xl p-4">
-          <h2 className="text-sm font-semibold text-[#EDF2F7] mb-3">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <h2 className="text-sm font-semibold text-slate-900 mb-3">
             Message delivery latency (ms)
           </h2>
           {latencyChartData.length === 0 ? (
-            <div className="h-56 flex items-center justify-center text-xs text-[#64748B]">
+            <div className="h-56 flex items-center justify-center text-xs text-slate-400">
               Send messages to populate real delivery latency measurements.
             </div>
           ) : (
             <div className="h-56">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={latencyChartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#233347" />
-                  <XAxis dataKey="name" stroke="#94A3B8" fontSize={11} />
-                  <YAxis stroke="#94A3B8" fontSize={11} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                  <XAxis dataKey="name" stroke="#64748B" fontSize={11} />
+                  <YAxis stroke="#64748B" fontSize={11} />
                   <Tooltip
                     contentStyle={{
-                      background: "#0B121B",
-                      border: "1px solid #233347",
+                      background: "#FFFFFF",
+                      border: "1px solid #E2E8F0",
+                      borderRadius: "10px",
+                      color: "#0F172A",
                       fontSize: 12,
                     }}
                   />
-                  <Bar dataKey="latency" fill="#14B8A6" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="latency" fill="#0F766E" radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
           )}
         </div>
 
-        <div className="bg-[#121C27] border border-[#233347] rounded-xl p-4">
-          <h2 className="text-sm font-semibold text-[#EDF2F7] mb-3">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <h2 className="text-sm font-semibold text-slate-900 mb-3">
             UDP peer discovery time (ms)
           </h2>
           {discoveryChartData.length === 0 ? (
-            <div className="h-56 flex items-center justify-center text-xs text-[#64748B]">
+            <div className="h-56 flex items-center justify-center text-xs text-slate-400">
               Start peers to populate real UDP discovery timing measurements.
             </div>
           ) : (
             <div className="h-56">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={discoveryChartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#233347" />
-                  <XAxis dataKey="name" stroke="#94A3B8" fontSize={11} />
-                  <YAxis stroke="#94A3B8" fontSize={11} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                  <XAxis dataKey="name" stroke="#64748B" fontSize={11} />
+                  <YAxis stroke="#64748B" fontSize={11} />
                   <Tooltip
                     contentStyle={{
-                      background: "#0B121B",
-                      border: "1px solid #233347",
+                      background: "#FFFFFF",
+                      border: "1px solid #E2E8F0",
+                      borderRadius: "10px",
+                      color: "#0F172A",
                       fontSize: 12,
                     }}
                   />
-                  <Bar dataKey="ms" fill="#F59E0B" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="ms" fill="#D97706" radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

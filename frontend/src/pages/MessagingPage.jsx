@@ -19,7 +19,6 @@ function peerDisplayName(pid) {
 }
 
 export default function MessagingPage({ snapshot, activeStation, onSelectStation, onRefresh }) {
-  // When in Command ("ALL") mode, default chat identity to PEER_A so user still has a working chat
   const selfPeer = activeStation === "ALL" ? "PEER_A" : activeStation;
   const otherPeers = useMemo(
     () => PEER_OPTIONS.filter((p) => p !== selfPeer),
@@ -51,7 +50,6 @@ export default function MessagingPage({ snapshot, activeStation, onSelectStation
     return map;
   }, [snapshot.peers]);
 
-  // Authoritative messages stored in selfPeer's own SQLite DB
   const selfDbMessages = useMemo(() => {
     const perPeer = snapshot.peer_messages?.[selfPeer];
     if (Array.isArray(perPeer)) {
@@ -65,7 +63,6 @@ export default function MessagingPage({ snapshot, activeStation, onSelectStation
     );
   }, [snapshot.peer_messages, snapshot.messages, selfPeer]);
 
-  // Direct/multi-hop 1:1 chat messages between selfPeer and chatPartner
   const chatThread = useMemo(() => {
     return selfDbMessages
       .filter(
@@ -76,7 +73,6 @@ export default function MessagingPage({ snapshot, activeStation, onSelectStation
       .sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")));
   }, [selfDbMessages, selfPeer, chatPartner]);
 
-  // Messages relayed or held in store-and-forward by selfPeer for OTHER peers
   const relayedMessages = useMemo(() => {
     return selfDbMessages
       .filter((m) => m.sender_id !== selfPeer && m.destination_id !== selfPeer)
@@ -101,7 +97,7 @@ export default function MessagingPage({ snapshot, activeStation, onSelectStation
       return `${peerDisplayName(selfPeer)} is offline — start it to send or receive messages.`;
     }
     if (!partnerInfo?.reachable) {
-      return `${peerDisplayName(chatPartner)} is offline — messages will be held in relay storage and delivered automatically when it reconnects.`;
+      return `${peerDisplayName(chatPartner)} is offline — messages are held in relay storage until it reconnects.`;
     }
     if (!activeRoute) {
       return `No active route between ${peerDisplayName(selfPeer)} and ${peerDisplayName(
@@ -109,11 +105,11 @@ export default function MessagingPage({ snapshot, activeStation, onSelectStation
       )} — message will queue until a link or relay recovers.`;
     }
     if (activeRoute.path.length === 2) {
-      return `Direct encrypted route (${peerDisplayName(selfPeer)} to ${peerDisplayName(
+      return `Direct TLS 1.3 path (${peerDisplayName(selfPeer)} to ${peerDisplayName(
         chatPartner
       )})`;
     }
-    return `Multi-hop route via ${activeRoute.path
+    return `Multi-hop TLS 1.3 path via ${activeRoute.path
       .slice(1, -1)
       .map(peerDisplayName)
       .join(", ")} (${activeRoute.path.length - 1} hops)`;
@@ -146,25 +142,25 @@ export default function MessagingPage({ snapshot, activeStation, onSelectStation
 
   return (
     <div className="space-y-4">
-      {/* Station Identity & Quick Switcher */}
-      <div className="bg-[#121C27] border border-[#233347] rounded-xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+      {/* Station Identity Bar */}
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div
             className={`w-2.5 h-2.5 rounded-full ${
-              selfInfo?.reachable ? "bg-teal-400" : "bg-rose-400"
+              selfInfo?.reachable ? "bg-emerald-500" : "bg-rose-500"
             }`}
           />
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-base sm:text-lg font-semibold text-[#EDF2F7]">
+            <div className="flex items-center gap-2.5">
+              <h1 className="text-base sm:text-lg font-semibold text-slate-900">
                 {peerDisplayName(selfPeer)} Messenger
               </h1>
               <StatusBadge value={selfInfo?.reachable ? "ONLINE" : "OFFLINE"} />
             </div>
-            <p className="text-xs text-[#94A3B8]">
+            <p className="text-xs text-slate-500 mt-0.5">
               {activeStation === "ALL"
-                ? "Command mode defaults chat to Peer A. Switch to Peer A, B, or C in the top bar for each device."
-                : `Live SQLite inbox & outbox for ${peerDisplayName(selfPeer)} (TCP ${
+                ? "Command view defaults chat to Peer A. Select Peer A, B, or C in the top bar for each device."
+                : `Isolated SQLite inbox & outbox for ${peerDisplayName(selfPeer)} (TCP ${
                     selfInfo?.tcp_port ?? "—"
                   })`}
             </p>
@@ -177,7 +173,7 @@ export default function MessagingPage({ snapshot, activeStation, onSelectStation
               <button
                 key={p}
                 onClick={() => onSelectStation(p, "messaging")}
-                className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#0B121B] hover:bg-[#172433] text-[#EDF2F7] border border-[#233347] transition cursor-pointer"
+                className="px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
               >
                 Open {peerDisplayName(p)}
               </button>
@@ -186,12 +182,11 @@ export default function MessagingPage({ snapshot, activeStation, onSelectStation
         )}
       </div>
 
-      {/* Main Split: Left Contacts + Relay Queue | Right Live Chat Window */}
+      {/* Main Split: Left Contacts + Relay Queue | Right Chat Window */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        {/* Left Sidebar: Contacts + Relay Box */}
         <div className="lg:col-span-4 space-y-4">
-          <div className="bg-[#121C27] border border-[#233347] rounded-xl p-3.5 space-y-2.5">
-            <div className="text-xs font-semibold text-[#94A3B8]">Direct &amp; multi-hop chats</div>
+          <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-3">
+            <div className="text-xs font-semibold text-slate-500">Conversations</div>
             <div className="space-y-2">
               {otherPeers.map((targetId) => {
                 const target = peersById[targetId];
@@ -211,28 +206,28 @@ export default function MessagingPage({ snapshot, activeStation, onSelectStation
                     onClick={() => setChatPartner(targetId)}
                     className={`w-full text-left p-3 rounded-xl border transition cursor-pointer ${
                       isSelected
-                        ? "bg-[#172433] border-teal-500/50"
-                        : "bg-[#0B121B] border-[#233347] hover:border-[#344963]"
+                        ? "bg-teal-50/70 border-teal-300 shadow-2xs"
+                        : "bg-slate-50/60 border-slate-200/80 hover:bg-slate-50"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <span
                           className={`w-2 h-2 rounded-full ${
-                            target?.reachable ? "bg-teal-400" : "bg-rose-400"
+                            target?.reachable ? "bg-emerald-500" : "bg-rose-500"
                           }`}
                         />
-                        <span className="font-semibold text-sm text-[#EDF2F7]">
+                        <span className="font-semibold text-sm text-slate-900">
                           {peerDisplayName(targetId)}
                         </span>
                       </div>
-                      <span className="font-mono-tabular text-[11px] px-2 py-0.5 rounded-full bg-[#121C27] text-[#94A3B8] border border-[#233347]">
+                      <span className="font-mono-tabular text-[11px] px-2 py-0.5 rounded-full bg-white text-slate-600 border border-slate-200">
                         {convMsgs.length}
                       </span>
                     </div>
-                    <div className="mt-1.5 flex items-center justify-between text-[11px] text-[#94A3B8]">
+                    <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
                       <span>{target?.reachable ? "Online" : "Offline"}</span>
-                      <span className="font-mono-tabular text-sky-300">
+                      <span className="font-mono-tabular text-teal-700 font-medium">
                         {route
                           ? route.path.length === 2
                             ? "Direct (1 hop)"
@@ -246,38 +241,42 @@ export default function MessagingPage({ snapshot, activeStation, onSelectStation
             </div>
           </div>
 
-          {/* Relay / Store-and-Forward Queue Card */}
-          <div className="bg-[#121C27] border border-[#233347] rounded-xl p-3.5 space-y-2.5">
+          {/* Relay & Hold Queue Card */}
+          <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-3">
             <div className="flex items-center justify-between">
-              <div className="text-xs font-semibold text-[#EDF2F7] flex items-center gap-1.5">
-                <Repeat className="w-3.5 h-3.5 text-amber-400" />
+              <div className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <Repeat className="w-3.5 h-3.5 text-amber-600" />
                 {peerDisplayName(selfPeer)} relay &amp; hold queue
               </div>
-              <span className="font-mono-tabular text-[11px] text-amber-300">
+              <span className="font-mono-tabular text-xs font-semibold text-amber-700">
                 {relayedMessages.length}
               </span>
             </div>
 
             {relayedMessages.length === 0 ? (
-              <p className="text-xs text-[#64748B] leading-relaxed">
-                No relayed packets on {peerDisplayName(selfPeer)}. Disable a direct link or stop a destination to see store-and-forward relaying here.
+              <p className="text-xs text-slate-400 leading-relaxed">
+                No relayed packets on {peerDisplayName(selfPeer)}. Disable a direct link or stop a destination to observe store-and-forward relaying here.
               </p>
             ) : (
               <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                 {relayedMessages.map((msg) => (
                   <div
                     key={msg.message_id}
-                    className="p-2.5 rounded-lg bg-[#0B121B] border border-[#233347] space-y-1 text-xs"
+                    className={`p-2.5 rounded-xl border space-y-1 text-xs ${
+                      msg.status === "STORED"
+                        ? "bg-amber-50/70 border-amber-200"
+                        : "bg-slate-50 border-slate-200"
+                    }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-[#EDF2F7]">
+                      <span className="font-medium text-slate-900">
                         {peerDisplayName(msg.sender_id)} to {peerDisplayName(msg.destination_id)}
                       </span>
                       <StatusBadge value={msg.status} />
                     </div>
-                    <div className="text-[#94A3B8] truncate">{msg.payload}</div>
+                    <div className="text-slate-600 truncate">{msg.payload}</div>
                     {msg.status === "STORED" && (
-                      <div className="text-[11px] text-amber-300 flex items-center gap-1">
+                      <div className="text-[11px] text-amber-800 flex items-center gap-1">
                         <Clock className="w-3 h-3" /> Held in SQLite until{" "}
                         {peerDisplayName(msg.destination_id)} reconnects
                       </div>
@@ -289,35 +288,35 @@ export default function MessagingPage({ snapshot, activeStation, onSelectStation
           </div>
         </div>
 
-        {/* Right: Dedicated Two-Sided Chat Thread + Input Bar */}
-        <div className="lg:col-span-8 bg-[#121C27] border border-[#233347] rounded-xl flex flex-col min-h-[480px] max-h-[680px]">
-          {/* Chat Header */}
-          <div className="px-4 py-3 border-b border-[#233347] flex flex-wrap items-center justify-between gap-2">
+        {/* Dedicated Chat Window */}
+        <div className="lg:col-span-8 bg-white border border-slate-200/90 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col min-h-[490px] max-h-[680px] overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-white">
             <div>
-              <div className="flex items-center gap-2">
-                <span className="font-semibold text-sm text-[#EDF2F7]">
+              <div className="flex items-center gap-2.5">
+                <span className="font-semibold text-sm text-slate-900">
                   Chat with {peerDisplayName(chatPartner)}
                 </span>
                 <StatusBadge value={partnerInfo?.reachable ? "ONLINE" : "OFFLINE"} />
               </div>
-              <div className="text-xs text-[#94A3B8] mt-0.5 flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+              <div className="text-xs text-slate-500 mt-0.5 flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-teal-600 shrink-0" />
                 <span>{routeHint}</span>
               </div>
             </div>
           </div>
 
-          {/* Chat Messages Thread */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#0B121B]/60">
+          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3 bg-[#F1F5F9]/75">
             {chatThread.length === 0 ? (
               <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center px-4 space-y-2">
-                <MessageSquare className="w-7 h-7 text-[#64748B]" />
-                <div className="text-sm font-medium text-[#EDF2F7]">
+                <div className="w-11 h-11 rounded-2xl bg-white border border-slate-200 flex items-center justify-center">
+                  <MessageSquare className="w-5 h-5 text-slate-400" />
+                </div>
+                <div className="text-sm font-semibold text-slate-800">
                   No messages with {peerDisplayName(chatPartner)} yet
                 </div>
-                <p className="text-xs text-[#94A3B8] max-w-sm">
+                <p className="text-xs text-slate-500 max-w-sm leading-relaxed">
                   Send a message below from {peerDisplayName(selfPeer)} to{" "}
-                  {peerDisplayName(chatPartner)}. It will encrypt with TLS 1.3 and appear live on both stations.
+                  {peerDisplayName(chatPartner)}. It travels encrypted over TLS 1.3 and appears live on both stations.
                 </p>
               </div>
             ) : (
@@ -331,23 +330,33 @@ export default function MessagingPage({ snapshot, activeStation, onSelectStation
                     className={`flex flex-col ${isMine ? "items-end" : "items-start"}`}
                   >
                     <div
-                      className={`max-w-[85%] sm:max-w-[75%] rounded-2xl px-3.5 py-2.5 border space-y-1.5 ${
+                      className={`max-w-[85%] sm:max-w-[75%] rounded-2xl px-4 py-3 border space-y-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${
                         isMine
-                          ? "bg-[#103838] border-teal-500/40 rounded-br-sm"
-                          : "bg-[#172433] border-[#2B3E56] rounded-bl-sm"
+                          ? "bg-[#0F766E] text-white border-[#0F766E] rounded-br-sm"
+                          : "bg-white text-slate-900 border-slate-200 rounded-bl-sm"
                       }`}
                     >
                       <div className="flex items-center justify-between gap-3 text-[11px]">
-                        <span className="font-semibold text-[#EDF2F7]">
+                        <span className={`font-semibold ${isMine ? "text-teal-50" : "text-slate-700"}`}>
                           {isMine ? "You" : peerDisplayName(msg.sender_id)}
                         </span>
                         <div className="flex items-center gap-1.5">
                           {msg.priority === "HIGH" && (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-500/25 text-amber-200 font-medium">
+                            <span
+                              className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${
+                                isMine
+                                  ? "bg-amber-400/25 text-amber-100"
+                                  : "bg-amber-50 text-amber-800 border border-amber-200"
+                              }`}
+                            >
                               SOS High
                             </span>
                           )}
-                          <span className="font-mono-tabular text-[#94A3B8]">
+                          <span
+                            className={`font-mono-tabular ${
+                              isMine ? "text-teal-100/80" : "text-slate-400"
+                            }`}
+                          >
                             {new Date(msg.created_at).toLocaleTimeString([], {
                               hour: "2-digit",
                               minute: "2-digit",
@@ -357,18 +366,40 @@ export default function MessagingPage({ snapshot, activeStation, onSelectStation
                         </div>
                       </div>
 
-                      <p className="text-sm text-[#EDF2F7] leading-relaxed break-words">
+                      <p
+                        className={`text-sm leading-relaxed break-words ${
+                          isMine ? "text-white" : "text-slate-800"
+                        }`}
+                      >
                         {msg.payload}
                       </p>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <StatusBadge value={msg.status} />
-                          <span className="font-mono-tabular text-[#94A3B8]">
+                          {isMine ? (
+                            <span className="px-2 py-0.5 rounded-full bg-white/15 text-white font-medium">
+                              {msg.status === "DELIVERED"
+                                ? "Delivered"
+                                : msg.status === "STORED"
+                                ? "Held in relay"
+                                : msg.status}
+                            </span>
+                          ) : (
+                            <StatusBadge value={msg.status} />
+                          )}
+                          <span
+                            className={`font-mono-tabular ${
+                              isMine ? "text-teal-100/90" : "text-slate-500"
+                            }`}
+                          >
                             {msg.hop_count <= 1 ? "Direct" : `${msg.hop_count} hops`}
                           </span>
                           {msg.latency_ms != null && (
-                            <span className="font-mono-tabular text-teal-300">
+                            <span
+                              className={`font-mono-tabular font-medium ${
+                                isMine ? "text-teal-100" : "text-teal-700"
+                              }`}
+                            >
                               {msg.latency_ms} ms
                             </span>
                           )}
@@ -377,7 +408,11 @@ export default function MessagingPage({ snapshot, activeStation, onSelectStation
                         <button
                           type="button"
                           onClick={() => setExpandedId(isOpen ? null : msg.message_id)}
-                          className="text-[#94A3B8] hover:text-[#EDF2F7] inline-flex items-center gap-0.5 cursor-pointer"
+                          className={`inline-flex items-center gap-0.5 cursor-pointer ${
+                            isMine
+                              ? "text-teal-100 hover:text-white"
+                              : "text-slate-400 hover:text-slate-700"
+                          }`}
                         >
                           {isOpen ? (
                             <ChevronUp className="w-3 h-3" />
@@ -389,17 +424,29 @@ export default function MessagingPage({ snapshot, activeStation, onSelectStation
                       </div>
 
                       {msg.route_trace?.length > 0 && (
-                        <div className="text-[11px] font-mono-tabular text-sky-300">
+                        <div
+                          className={`text-[11px] font-mono-tabular ${
+                            isMine ? "text-teal-100/90" : "text-slate-500"
+                          }`}
+                        >
                           Path: {msg.route_trace.map(peerDisplayName).join(" / ")}
                         </div>
                       )}
 
                       {isOpen && (
-                        <div className="pt-2 mt-1 border-t border-white/10 space-y-1 text-[11px] font-mono-tabular text-[#94A3B8]">
+                        <div
+                          className={`pt-2 mt-1 border-t space-y-1 text-[11px] font-mono-tabular ${
+                            isMine
+                              ? "border-white/20 text-teal-50"
+                              : "border-slate-200 text-slate-500"
+                          }`}
+                        >
                           <div className="break-all">ID: {msg.message_id}</div>
                           <div className="break-all">SHA-256: {msg.checksum}</div>
                           {msg.last_error && (
-                            <div className="text-rose-300">Error: {msg.last_error}</div>
+                            <div className={isMine ? "text-rose-200" : "text-rose-600"}>
+                              Error: {msg.last_error}
+                            </div>
                           )}
                         </div>
                       )}
@@ -411,10 +458,9 @@ export default function MessagingPage({ snapshot, activeStation, onSelectStation
             <div ref={threadEndRef} />
           </div>
 
-          {/* Chat Composer Footer */}
-          <form onSubmit={handleSend} className="p-3 border-t border-[#233347] space-y-2">
+          <form onSubmit={handleSend} className="p-3.5 border-t border-slate-200 bg-white space-y-2.5">
             {error && (
-              <div className="flex items-center gap-1.5 text-xs text-rose-300 bg-rose-950/60 border border-rose-500/40 rounded-lg px-2.5 py-1.5">
+              <div className="flex items-center gap-1.5 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                 <span>{error}</span>
               </div>
@@ -425,10 +471,10 @@ export default function MessagingPage({ snapshot, activeStation, onSelectStation
                 <button
                   type="button"
                   onClick={() => setPriority("NORMAL")}
-                  className={`px-2.5 py-1 rounded-md border font-medium transition cursor-pointer ${
+                  className={`px-3 py-1 rounded-full border font-medium transition cursor-pointer ${
                     priority === "NORMAL"
-                      ? "bg-[#172433] text-[#EDF2F7] border-[#344963]"
-                      : "bg-[#0B121B] text-[#94A3B8] border-[#233347]"
+                      ? "bg-slate-900 text-white border-slate-900"
+                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
                   }`}
                 >
                   Normal
@@ -436,10 +482,10 @@ export default function MessagingPage({ snapshot, activeStation, onSelectStation
                 <button
                   type="button"
                   onClick={() => setPriority("HIGH")}
-                  className={`px-2.5 py-1 rounded-md border font-medium transition cursor-pointer ${
+                  className={`px-3 py-1 rounded-full border font-medium transition cursor-pointer ${
                     priority === "HIGH"
-                      ? "bg-amber-500/20 text-amber-200 border-amber-500/50"
-                      : "bg-[#0B121B] text-[#94A3B8] border-[#233347]"
+                      ? "bg-amber-600 text-white border-amber-600"
+                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
                   }`}
                 >
                   SOS High priority
@@ -449,7 +495,7 @@ export default function MessagingPage({ snapshot, activeStation, onSelectStation
               <select
                 value={ttlSeconds}
                 onChange={(e) => setTtlSeconds(e.target.value)}
-                className="bg-[#0B121B] border border-[#233347] rounded-md px-2 py-1 text-xs text-[#94A3B8]"
+                className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-xs text-slate-600"
               >
                 <option value="">No expiry</option>
                 <option value="30">Expire in 30s</option>
@@ -465,12 +511,12 @@ export default function MessagingPage({ snapshot, activeStation, onSelectStation
                 )}...`}
                 value={payload}
                 onChange={(e) => setPayload(e.target.value)}
-                className="flex-1 bg-[#0B121B] border border-[#233347] rounded-xl px-3.5 py-2.5 text-sm text-[#EDF2F7] placeholder:text-[#64748B]"
+                className="flex-1 bg-slate-50 border border-slate-200 focus:border-teal-600 focus:bg-white focus:outline-none rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition"
               />
               <button
                 type="submit"
                 disabled={sending || !payload.trim()}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-medium bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white transition cursor-pointer shrink-0"
+                className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl text-sm font-semibold bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white transition cursor-pointer shrink-0"
               >
                 <Send className="w-4 h-4" />
                 {sending ? "Sending..." : "Send"}
